@@ -60,10 +60,18 @@
       }
     }
 
+    // Switching sites quickly starts several requests; only the latest may render,
+    // otherwise a slower earlier response paints another site's numbers.
+    var latestRequest = 0;
+
     function loadStats(siteId) {
+      var requestId = ++latestRequest;
       setStatus('読み込み中…');
+      renderTable([]);
       google.script.run.withFailureHandler(showError).withSuccessHandler(function (dailyRows) {
+        if (requestId !== latestRequest) return;
         google.script.run.withFailureHandler(showError).withSuccessHandler(function (todayRow) {
+          if (requestId !== latestRequest) return;
           renderStats(mergeStats(dailyRows, todayRow));
           setStatus('');
         }).getTodayStats(siteId);
