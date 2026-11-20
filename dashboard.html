@@ -16,6 +16,7 @@
 <body>
   <h1>Site Analytics</h1>
   <select id="siteSelect"></select>
+  <p id="status">読み込み中…</p>
   <div id="chart"></div>
   <table id="statsTable">
     <thead><tr><th>date</th><th>pv</th><th>uu</th></tr></thead>
@@ -26,7 +27,18 @@
     google.charts.load('current', { packages: ['corechart'] });
 
     function init() {
-      google.script.run.withSuccessHandler(populateSiteSelect).getSiteList();
+      google.script.run
+        .withSuccessHandler(populateSiteSelect)
+        .withFailureHandler(showError)
+        .getSiteList();
+    }
+
+    function setStatus(text) {
+      document.getElementById('status').textContent = text;
+    }
+
+    function showError(err) {
+      setStatus('読み込みに失敗しました: ' + (err && err.message ? err.message : err));
     }
 
     function populateSiteSelect(siteIds) {
@@ -43,13 +55,17 @@
       });
       if (siteIds.length > 0) {
         loadStats(siteIds[0]);
+      } else {
+        setStatus('まだデータがありません');
       }
     }
 
     function loadStats(siteId) {
-      google.script.run.withSuccessHandler(function (dailyRows) {
-        google.script.run.withSuccessHandler(function (todayRow) {
+      setStatus('読み込み中…');
+      google.script.run.withFailureHandler(showError).withSuccessHandler(function (dailyRows) {
+        google.script.run.withFailureHandler(showError).withSuccessHandler(function (todayRow) {
           renderStats(mergeStats(dailyRows, todayRow));
+          setStatus('');
         }).getTodayStats(siteId);
       }).getDashboardData(siteId);
     }

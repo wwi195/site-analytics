@@ -2,6 +2,7 @@ var SPREADSHEET_ID = 'PUT_YOUR_SPREADSHEET_ID_HERE'; // collector.gs と同じ�
 var RAW_SHEET_NAME = 'raw';
 var DAILY_SHEET_NAME = 'daily';
 var RAW_RETENTION_DAYS = 90;
+var BACKFILL_DAYS = 60;
 
 function doGet(e) {
   return HtmlService.createHtmlOutputFromFile('dashboard')
@@ -40,24 +41,52 @@ function formatDate_(d) {
 // Date cells even under a '@' (plain text) number format, so any 'date'
 // column value read back may be a Date instead of the 'yyyy-MM-dd' string
 // that was written. Normalize before comparing.
+// Utilities.formatDate is slow (~1ms) and the raw sheet has tens of thousands
+// of date cells that share only a few distinct values, so cache per timestamp.
+var formattedDateCache_ = {};
 function normalizeDate_(value) {
-  return value instanceof Date ? formatDate_(value) : String(value);
+  if (!(value instanceof Date)) return String(value);
+  var key = value.getTime();
+  if (!(key in formattedDateCache_)) formattedDateCache_[key] = formatDate_(value);
+  return formattedDateCache_[key];
 }
 
-function readSheetAsObjects_(sheet) {
-  var values = sheet.getDataRange().getValues();
-  var headers = values[0];
-  var rows = [];
-  for (var i = 1; i < values.length; i++) {
-    var row = {};
-    for (var c = 0; c < headers.length; c++) {
-      var value = values[i][c];
-      if (headers[c] === 'date') value = normalizeDate_(value);
-      row[headers[c]] = value;
-    }
-    rows.push(row);
+// Reads only the named columns (header row 1) as arrays of values.
+// The raw sheet grows by ~500 rows a day, so reading whole rows
+// (8 columns incl. long UA strings) made every call take 30-70 seconds.
+function readColumns_(sheet, names) {
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  var out = {};
+  if (lastRow < 2 || lastCol < 1) {
+    names.forEach(function (name) { out[name] = []; });
+    return out;
   }
-  return rows;
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  names.forEach(function (name) {
+    var col = headers.indexOf(name);
+    if (col === -1) {
+      out[name] = [];
+      return;
+    }
+    out[name] = sheet.getRange(2, col + 1, lastRow - 1, 1).getValues().map(function (r) {
+      return name === 'date' ? normalizeDate_(r[0]) : r[0];
+    });
+  });
+  return out;
+}
+
+// Pure: counts pv/uu per siteId for one date. Columns are parallel arrays.
+function countStatsForDate_(cols, targetDate) {
+  var stats = {};
+  for (var i = 0; i < cols.date.length; i++) {
+    if (cols.date[i] !== targetDate) continue;
+    var siteId = cols.siteId[i];
+    if (!stats[siteId]) stats[siteId] = { pv: 0, uu: 0 };
+    stats[siteId].pv += 1;
+    if (Number(cols.isUU[i]) === 1) stats[siteId].uu += 1;
+  }
+  return stats;
 }
 
 function aggregateDaily() {
@@ -67,23 +96,25 @@ function aggregateDaily() {
   deleteOldRawRows_(SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(RAW_SHEET_NAME));
 }
 
-// Aggregates a single yyyy-MM-dd date from raw into daily. Used by the daily
-// trigger (aggregateDaily, always "yesterday") and by manual backfills for
-// past dates that were missed (e.g. before createDailyTrigger had been run).
-function aggregateForDate_(targetDate) {
+// Re-aggregates the last BACKFILL_DAYS days (yesterday and before).
+// Safe to run any time: existing daily rows are overwritten, not duplicated.
+function backfillRecentDays() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var rawSheet = ss.getSheetByName(RAW_SHEET_NAME);
-  var dailySheet = ss.getSheetByName(DAILY_SHEET_NAME);
+  var rawCols = readColumns_(ss.getSheetByName(RAW_SHEET_NAME), ['date', 'siteId', 'isUU']);
+  for (var d = BACKFILL_DAYS; d >= 1; d--) {
+    var day = new Date();
+    day.setDate(day.getDate() - d);
+    aggregateForDate_(formatDate_(day), rawCols);
+  }
+}
 
-  var rawRows = readSheetAsObjects_(rawSheet);
-  var stats = {};
-  rawRows.forEach(function (row) {
-    if (String(row.date) !== targetDate) return;
-    var siteId = row.siteId;
-    if (!stats[siteId]) stats[siteId] = { pv: 0, uu: 0 };
-    stats[siteId].pv += 1;
-    if (Number(row.isUU) === 1) stats[siteId].uu += 1;
-  });
+// Aggregates a single yyyy-MM-dd date from raw into daily. Used by the daily
+// trigger (aggregateDaily, always "yesterday") and by backfillRecentDays.
+function aggregateForDate_(targetDate, rawColsOpt) {
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var dailySheet = ss.getSheetByName(DAILY_SHEET_NAME);
+  var rawCols = rawColsOpt || readColumns_(ss.getSheetByName(RAW_SHEET_NAME), ['date', 'siteId', 'isUU']);
+  var stats = countStatsForDate_(rawCols, targetDate);
 
   var dailyValues = dailySheet.getDataRange().getValues();
   var dailyHeaders = dailyValues[0];
@@ -92,6 +123,7 @@ function aggregateForDate_(targetDate) {
   var pvCol = dailyHeaders.indexOf('pv');
   var uuCol = dailyHeaders.indexOf('uu');
 
+  var newRows = [];
   Object.keys(stats).forEach(function (siteId) {
     var existingRowIndex = -1;
     for (var i = 1; i < dailyValues.length; i++) {
@@ -103,12 +135,32 @@ function aggregateForDate_(targetDate) {
     var pv = stats[siteId].pv;
     var uu = stats[siteId].uu;
     if (existingRowIndex === -1) {
-      dailySheet.appendRow([targetDate, siteId, pv, uu]);
-    } else {
+      newRows.push([targetDate, siteId, pv, uu]);
+    } else if (dailyValues[existingRowIndex][pvCol] !== pv || dailyValues[existingRowIndex][uuCol] !== uu) {
       dailySheet.getRange(existingRowIndex + 1, pvCol + 1).setValue(pv);
       dailySheet.getRange(existingRowIndex + 1, uuCol + 1).setValue(uu);
     }
   });
+  if (newRows.length > 0) {
+    var start = dailySheet.getLastRow() + 1;
+    dailySheet.getRange(start, 1, newRows.length, 1).setNumberFormat('@');
+    dailySheet.getRange(start, 1, newRows.length, 4).setValues(newRows);
+  }
+}
+
+// Pure: turns sorted 1-based row numbers into [startRow, count] runs, last run first,
+// so deleting in that order never shifts a run that is still pending.
+function toDeleteRuns_(rowNumbers) {
+  var runs = [];
+  for (var i = 0; i < rowNumbers.length; i++) {
+    var last = runs[runs.length - 1];
+    if (last && last[0] + last[1] === rowNumbers[i]) {
+      last[1] += 1;
+    } else {
+      runs.push([rowNumbers[i], 1]);
+    }
+  }
+  return runs.reverse();
 }
 
 function deleteOldRawRows_(rawSheet) {
@@ -116,62 +168,52 @@ function deleteOldRawRows_(rawSheet) {
   cutoff.setDate(cutoff.getDate() - RAW_RETENTION_DAYS);
   var cutoffStr = formatDate_(cutoff);
 
-  var values = rawSheet.getDataRange().getValues();
+  var dates = readColumns_(rawSheet, ['date']).date;
   var rowsToDelete = [];
-  for (var i = 1; i < values.length; i++) {
-    if (normalizeDate_(values[i][0]) < cutoffStr) {
-      rowsToDelete.push(i + 1);
-    }
+  for (var i = 0; i < dates.length; i++) {
+    if (dates[i] < cutoffStr) rowsToDelete.push(i + 2);
   }
-  for (var j = rowsToDelete.length - 1; j >= 0; j--) {
-    rawSheet.deleteRow(rowsToDelete[j]);
-  }
+  toDeleteRuns_(rowsToDelete).forEach(function (run) {
+    rawSheet.deleteRows(run[0], run[1]);
+  });
 }
 
 function getSiteList() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var daily = readSheetAsObjects_(ss.getSheetByName(DAILY_SHEET_NAME));
-  var raw = readSheetAsObjects_(ss.getSheetByName(RAW_SHEET_NAME));
   var seen = {};
-  daily.forEach(function (row) {
-    if (row.siteId) seen[row.siteId] = true;
+  readColumns_(ss.getSheetByName(DAILY_SHEET_NAME), ['siteId']).siteId.forEach(function (id) {
+    if (id) seen[id] = true;
   });
-  raw.forEach(function (row) {
-    if (row.siteId) seen[row.siteId] = true;
+  readColumns_(ss.getSheetByName(RAW_SHEET_NAME), ['siteId']).siteId.forEach(function (id) {
+    if (id) seen[id] = true;
   });
   return Object.keys(seen).sort();
 }
 
 function getDashboardData(siteId) {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var daily = readSheetAsObjects_(ss.getSheetByName(DAILY_SHEET_NAME));
+  var daily = readColumns_(ss.getSheetByName(DAILY_SHEET_NAME), ['date', 'siteId', 'pv', 'uu']);
   var cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - 30);
   var cutoffStr = formatDate_(cutoff);
 
-  return daily
-    .filter(function (row) {
-      return row.siteId === siteId && String(row.date) >= cutoffStr;
-    })
-    .map(function (row) {
-      return { date: String(row.date), pv: Number(row.pv), uu: Number(row.uu) };
-    })
-    .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  var rows = [];
+  for (var i = 0; i < daily.date.length; i++) {
+    if (daily.siteId[i] === siteId && daily.date[i] >= cutoffStr) {
+      rows.push({ date: daily.date[i], pv: Number(daily.pv[i]), uu: Number(daily.uu[i]) });
+    }
+  }
+  return rows.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
 }
 
 function getTodayStats(siteId) {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
-  var raw = readSheetAsObjects_(ss.getSheetByName(RAW_SHEET_NAME));
+  var raw = readColumns_(ss.getSheetByName(RAW_SHEET_NAME), ['date', 'siteId', 'isUU']);
   var today = formatDate_(new Date());
+  var stats = countStatsForDate_(raw, today)[siteId] || { pv: 0, uu: 0 };
+  return { date: today, pv: stats.pv, uu: stats.uu };
+}
 
-  var pv = 0;
-  var uu = 0;
-  raw.forEach(function (row) {
-    if (row.siteId === siteId && String(row.date) === today) {
-      pv += 1;
-      if (Number(row.isUU) === 1) uu += 1;
-    }
-  });
-
-  return { date: today, pv: pv, uu: uu };
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { countStatsForDate_: countStatsForDate_, toDeleteRuns_: toDeleteRuns_ };
 }

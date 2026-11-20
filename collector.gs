@@ -15,6 +15,8 @@ var ALLOWED_SITE_IDS = [
   'pachinko-simulator-bancho99',
   'pachinko-simulator-rezero2',
   'pachinko-simulator-lycoris',
+  'pachinko-simulator-juoh',
+  'pachinko-simulator-kishin2',
   'asobiba-gacha',
   'diet-psychology-simulator',
   'kanda-dump-site',
