@@ -1,6 +1,7 @@
 var SPREADSHEET_ID = 'PUT_YOUR_SPREADSHEET_ID_HERE'; // dashboard.gs と同じスプレッドシートID
 var ALLOWED_SITE_IDS = [
   'portfolio',
+  'kenzai-note',
   'pachinko-simulator-ghoul',
   'pachinko-simulator-ghouldeka',
   'pachinko-simulator-ghouldeka-rush',
