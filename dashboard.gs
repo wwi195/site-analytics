@@ -93,6 +93,12 @@ function aggregateDaily() {
   var yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   aggregateForDate_(formatDate_(yesterday));
+  // 月別タブの更新。失敗しても日別集計・rawの整理は続ける。rawを消す前に流入元を数える
+  try {
+    aggregateMonthly();
+  } catch (err) {
+    Logger.log(err);
+  }
   deleteOldRawRows_(SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(RAW_SHEET_NAME));
 }
 
@@ -214,6 +220,163 @@ function getTodayStats(siteId) {
   return { date: today, pv: stats.pv, uu: stats.uu };
 }
 
+// ===== 月別集計（monthly / monthly_by_site / referrer タブ） =====
+// 対象はパチンコ・スロットのシミュレーターだけ。raw・daily は読むだけで書き換えない。
+// aggregateDaily（毎日2時のトリガー）の中から呼ぶので、新しいデータが入ると毎日更新される。
+var MONTHLY_SHEET_NAME = 'monthly';
+var MONTHLY_BY_SITE_SHEET_NAME = 'monthly_by_site';
+var REFERRER_SHEET_NAME = 'referrer';
+var SLOT_SIM_IDS = ['juggler-simulator', 'okidoki-simulator', 'million-god-simulator'];
+var REFERRER_CATEGORIES = ['note', 'X', '検索', '直接', 'サイト内', 'その他'];
+
+function isSimSite_(siteId) {
+  var id = String(siteId || '');
+  return id.indexOf('pachinko-simulator-') === 0 || SLOT_SIM_IDS.indexOf(id) !== -1;
+}
+
+// Pure: referrer URL → 流入元の区分
+function classifyReferrer_(referrer) {
+  var ref = String(referrer == null ? '' : referrer).replace(/^'/, '').trim();
+  if (!ref) return '直接';
+  var m = ref.match(/^[a-z][a-z0-9+.-]*:\/\/([^\/?#:]+)/i);
+  var host = (m ? m[1] : ref).toLowerCase();
+  var is = function (domain) { return host === domain || host.slice(-(domain.length + 1)) === '.' + domain; };
+  if (is('note.com')) return 'note';
+  if (is('t.co') || is('x.com') || is('twitter.com')) return 'X';
+  if (/(^|\.)(google|yahoo|bing)\./.test(host)) return '検索';
+  if (is('github.io')) return 'サイト内';
+  return 'その他';
+}
+
+// Pure: daily の列 → 月別合計と月×機種
+function buildMonthly_(daily) {
+  var total = {};
+  var bySite = {};
+  for (var i = 0; i < daily.date.length; i++) {
+    var siteId = daily.siteId[i];
+    var date = String(daily.date[i] || '');
+    if (!isSimSite_(siteId) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    var month = date.slice(0, 7);
+    var pv = Number(daily.pv[i]) || 0;
+    var uu = Number(daily.uu[i]) || 0;
+    if (!total[month]) total[month] = { pv: 0, uu: 0, days: {} };
+    total[month].pv += pv;
+    total[month].uu += uu;
+    total[month].days[date] = true;
+    if (!bySite[siteId]) bySite[siteId] = {};
+    if (!bySite[siteId][month]) bySite[siteId][month] = { pv: 0, uu: 0 };
+    bySite[siteId][month].pv += pv;
+    bySite[siteId][month].uu += uu;
+  }
+  return { total: total, bySite: bySite, months: Object.keys(total).sort() };
+}
+
+// Pure: raw の列 → 月別の流入元件数（シミュレーターだけ）
+function buildReferrer_(raw) {
+  var out = {};
+  for (var i = 0; i < raw.date.length; i++) {
+    if (!isSimSite_(raw.siteId[i])) continue;
+    var date = String(raw.date[i] || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    var month = date.slice(0, 7);
+    if (!out[month]) {
+      out[month] = { from: date, to: date, total: 0, counts: {} };
+      REFERRER_CATEGORIES.forEach(function (c) { out[month].counts[c] = 0; });
+    }
+    var row = out[month];
+    if (date < row.from) row.from = date;
+    if (date > row.to) row.to = date;
+    row.counts[classifyReferrer_(raw.referrer[i])] += 1;
+    row.total += 1;
+  }
+  return out;
+}
+
+function writeTable_(ss, name, rows) {
+  var sheet = ss.getSheetByName(name) || ss.insertSheet(name);
+  sheet.clearContents();
+  var width = rows.reduce(function (w, r) { return Math.max(w, r.length); }, 0);
+  var padded = rows.map(function (r) { while (r.length < width) r.push(''); return r; });
+  sheet.getRange(1, 1, padded.length, width).setNumberFormat('@').setValues(padded);
+  sheet.getRange(1, 1, 1, width).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  return sheet;
+}
+
+function pct_(n, total) {
+  return total ? (Math.round(n / total * 1000) / 10) + '%' : '-';
+}
+
+function aggregateMonthly() {
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var daily = readColumns_(ss.getSheetByName(DAILY_SHEET_NAME), ['date', 'siteId', 'pv', 'uu']);
+  var m = buildMonthly_(daily);
+  var updated = '更新 ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+
+  // 1. monthly：月ごとの合計
+  var monthlyRows = [['月', 'PV', 'UU（日別UUの合計）', '集計日数', '1日平均PV', '※dailyシートから集計。今月は昨日まで。' + updated]];
+  m.months.forEach(function (month) {
+    var t = m.total[month];
+    var days = Object.keys(t.days).length;
+    monthlyRows.push([month, t.pv, t.uu, days, Math.round(t.pv / days)]);
+  });
+  writeTable_(ss, MONTHLY_SHEET_NAME, monthlyRows);
+
+  // 2. monthly_by_site：月×機種。列は新しい月から、行は最新の月のPVが多い順
+  var monthsDesc = m.months.slice().reverse();
+  var latest = monthsDesc[0];
+  var header = ['機種（siteId）'];
+  monthsDesc.forEach(function (month) { header.push(month + ' PV', month + ' UU'); });
+  var sites = Object.keys(m.bySite).sort(function (a, b) {
+    var pa = (m.bySite[a][latest] || {}).pv || 0;
+    var pb = (m.bySite[b][latest] || {}).pv || 0;
+    return pb - pa || (a < b ? -1 : 1);
+  });
+  var siteRows = [header];
+  sites.forEach(function (siteId) {
+    var row = [siteId];
+    monthsDesc.forEach(function (month) {
+      var v = m.bySite[siteId][month];
+      row.push(v ? v.pv : 0, v ? v.uu : 0);
+    });
+    siteRows.push(row);
+  });
+  writeTable_(ss, MONTHLY_BY_SITE_SHEET_NAME, siteRows);
+
+  // 3. referrer：月ごとの流入元。raw は90日で消えるので、
+  //    すでに書いた月は、raw に残っている期間が前回より短くなったら書き換えない
+  var raw = readColumns_(ss.getSheetByName(RAW_SHEET_NAME), ['date', 'siteId', 'referrer']);
+  var ref = buildReferrer_(raw);
+  var refSheet = ss.getSheetByName(REFERRER_SHEET_NAME);
+  var kept = {};
+  if (refSheet && refSheet.getLastRow() > 1) {
+    refSheet.getRange(2, 1, refSheet.getLastRow() - 1, refSheet.getLastColumn()).getDisplayValues().forEach(function (r) {
+      if (/^\d{4}-\d{2}$/.test(r[0])) kept[r[0]] = r;
+    });
+  }
+  var refHeader = ['月', '集計期間（raw）'].concat(REFERRER_CATEGORIES, ['合計'], REFERRER_CATEGORIES.map(function (c) { return c + ' %'; }));
+  var refRows = {};
+  Object.keys(kept).forEach(function (month) { refRows[month] = kept[month]; });
+  Object.keys(ref).forEach(function (month) {
+    var r = ref[month];
+    var old = kept[month];
+    var oldFrom = old ? String(old[1]).split('〜')[0] : null;
+    if (old && oldFrom < r.from) return; // raw から一部消えた月は前回の値を残す
+    var row = [month, r.from + '〜' + r.to];
+    REFERRER_CATEGORIES.forEach(function (c) { row.push(r.counts[c]); });
+    row.push(r.total);
+    REFERRER_CATEGORIES.forEach(function (c) { row.push(pct_(r.counts[c], r.total)); });
+    refRows[month] = row;
+  });
+  var refOut = [refHeader.concat(['※rawシートから集計（rawは90日で消える）。サイト内＝github.io の別ページから。' + updated])];
+  Object.keys(refRows).sort().forEach(function (month) { refOut.push(refRows[month]); });
+  writeTable_(ss, REFERRER_SHEET_NAME, refOut);
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { countStatsForDate_: countStatsForDate_, toDeleteRuns_: toDeleteRuns_ };
+  module.exports = {
+    countStatsForDate_: countStatsForDate_, toDeleteRuns_: toDeleteRuns_,
+    isSimSite_: isSimSite_, classifyReferrer_: classifyReferrer_,
+    buildMonthly_: buildMonthly_, buildReferrer_: buildReferrer_
+  };
 }
