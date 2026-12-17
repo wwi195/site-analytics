@@ -36,6 +36,22 @@
     }
   }
 
+  // 旧URL（github.io）の転送ページが、本来の参照元を ?sa_ref= で渡してくる。
+  // あればそれを使う（空なら直接アクセス）。無ければ document.referrer。
+  function originalReferrer(search, docReferrer) {
+    var m = /[?&]sa_ref=([^&#]*)/.exec(search || '');
+    if (!m) return docReferrer;
+    try { return decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return ''; }
+  }
+
+  function stripRefParam(loc, hist) {
+    try {
+      if (!/[?&]sa_ref=/.test(loc.search)) return;
+      var q = loc.search.replace(/^\?/, '').split('&').filter(function (kv) { return kv.indexOf('sa_ref=') !== 0; }).join('&');
+      hist.replaceState(hist.state, '', loc.pathname + (q ? '?' + q : '') + loc.hash);
+    } catch (e) {}
+  }
+
   function buildPayload(opts) {
     var dateStr = formatLocalDate(opts.now);
     var isUU = checkAndMarkUU(opts.siteId, dateStr, opts.storage);
@@ -74,13 +90,14 @@
       var payload = buildPayload({
         siteId: siteId,
         path: location.pathname,
-        referrer: document.referrer,
+        referrer: originalReferrer(location.search, document.referrer),
         ua: navigator.userAgent,
         screenWidth: window.innerWidth,
         now: new Date(),
         storage: window.localStorage
       });
       send(payload, ENDPOINT);
+      stripRefParam(location, history);
     } catch (e) {
       // no-op: tracker must never throw into the host page
     }
@@ -93,7 +110,8 @@
       formatLocalDate: formatLocalDate,
       buildUUKey: buildUUKey,
       checkAndMarkUU: checkAndMarkUU,
-      buildPayload: buildPayload
+      buildPayload: buildPayload,
+      originalReferrer: originalReferrer
     };
   } else {
     main();

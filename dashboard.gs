@@ -244,7 +244,7 @@ function classifyReferrer_(referrer) {
   if (is('note.com')) return 'note';
   if (is('t.co') || is('x.com') || is('twitter.com')) return 'X';
   if (/(^|\.)(google|yahoo|bing)\./.test(host)) return '検索';
-  if (is('github.io')) return 'サイト内';
+  if (is('github.io') || is('pachi-fukabori.com')) return 'サイト内';
   return 'その他';
 }
 
@@ -368,7 +368,7 @@ function aggregateMonthly() {
     REFERRER_CATEGORIES.forEach(function (c) { row.push(pct_(r.counts[c], r.total)); });
     refRows[month] = row;
   });
-  var refOut = [refHeader.concat(['※rawシートから集計（rawは90日で消える）。サイト内＝github.io の別ページから。' + updated])];
+  var refOut = [refHeader.concat(['※rawシートから集計（rawは90日で消える）。サイト内＝github.io・pachi-fukabori.com の別ページから。' + updated])];
   Object.keys(refRows).sort().forEach(function (month) { refOut.push(refRows[month]); });
   writeTable_(ss, REFERRER_SHEET_NAME, refOut);
 }

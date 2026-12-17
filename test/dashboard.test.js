@@ -42,6 +42,7 @@ test('classifyReferrer_ は流入元を note／X／検索／直接／サイト�
   assert.equal(d.classifyReferrer_(''), '直接');
   assert.equal(d.classifyReferrer_(null), '直接');
   assert.equal(d.classifyReferrer_('https://wwi195.github.io/pachinko-riron/'), 'サイト内');
+  assert.equal(d.classifyReferrer_('https://ghoul.pachi-fukabori.com/'), 'サイト内');
   assert.equal(d.classifyReferrer_('https://notexample.com/'), 'その他');
   assert.equal(d.classifyReferrer_('https://example.com/?u=note.com'), 'その他');
 });

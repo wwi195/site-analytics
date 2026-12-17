@@ -92,3 +92,9 @@ test('buildPayload marks isUU false on a repeat visit same day', () => {
   var second = tracker.buildPayload(opts);
   assert.equal(second.isUU, false);
 });
+
+test('originalReferrer uses sa_ref from the old-URL redirect', () => {
+  assert.equal(tracker.originalReferrer('?sa_ref=https%3A%2F%2Fnote.com%2Fx', 'https://wwi195.github.io/a/'), 'https://note.com/x');
+  assert.equal(tracker.originalReferrer('?a=1&sa_ref=', 'https://wwi195.github.io/a/'), '');
+  assert.equal(tracker.originalReferrer('?a=1', 'https://note.com/'), 'https://note.com/');
+});
