@@ -111,3 +111,24 @@ test('buildShares_ は share だけを日・サイト・方法別に数える', 
   };
   assert.deepStrictEqual(d.buildShares_(ev), { '2026-12-18': { a: { x: 2 } } });
 });
+
+test('refRowsToMap_ は ref_daily の行を日付→機種→区分の件数にする', () => {
+  const d = require('../dashboard.gs');
+  assert.deepStrictEqual(d.refRowsToMap_([['2026-12-17', 'a', 'note', 3], ['2026-12-17', 'a', 'X', 1], ['2026-12-18', 'b', '検索', 2], ['bad', 'a', 'X', 9]]),
+    { '2026-12-17': { a: { note: 3, X: 1 } }, '2026-12-18': { b: { 検索: 2 } } });
+});
+
+test('mergeRefDaily_ は指定日だけ入れ替え、他の日は残す', () => {
+  const d = require('../dashboard.gs');
+  const rows = [['2026-12-16', 'a', 'note', 5], ['2026-12-17', 'a', 'note', 1]];
+  const ref = { '2026-12-17': { a: { note: 4, X: 2 } } };
+  assert.deepStrictEqual(d.mergeRefDaily_(rows, ['2026-12-17'], ref),
+    [['2026-12-16', 'a', 'note', 5], ['2026-12-17', 'a', 'X', 2], ['2026-12-17', 'a', 'note', 4]]);
+});
+
+test('refDatesToWrite_ は昨日＋未保存の完了日（今日は除く）、all なら全完了日', () => {
+  const d = require('../dashboard.gs');
+  const raw = ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'];
+  assert.deepStrictEqual(d.refDatesToWrite_(raw, ['2026-12-15', '2026-12-17'], '2026-12-18', '2026-12-17', false), ['2026-12-16', '2026-12-17']);
+  assert.deepStrictEqual(d.refDatesToWrite_(raw, ['2026-12-15', '2026-12-16', '2026-12-17'], '2026-12-18', '2026-12-17', true), ['2026-12-15', '2026-12-16', '2026-12-17']);
+});

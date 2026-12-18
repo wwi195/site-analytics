@@ -1,7 +1,7 @@
 var SPREADSHEET_ID = 'PUT_YOUR_SPREADSHEET_ID_HERE'; // collector.gs と同じスプレッドシートID
 var RAW_SHEET_NAME = 'raw';
 var DAILY_SHEET_NAME = 'daily';
-var RAW_RETENTION_DAYS = 90;
+var RAW_RETENTION_DAYS = 35; // 日別PV/UU（daily）と流入元（ref_daily）は毎晩まとめるので、生データは短くてよい
 var BACKFILL_DAYS = 60;
 
 function doGet(e) {
@@ -94,6 +94,12 @@ function aggregateDaily() {
   var yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   aggregateForDate_(formatDate_(yesterday));
+  // 流入元を日ごとにまとめて ref_daily に保存（ダッシュボードはこれを読む）。rawを消す前に
+  try {
+    updateRefDaily_(false);
+  } catch (err) {
+    Logger.log(err);
+  }
   // 月別タブの更新。失敗しても日別集計・rawの整理は続ける。rawを消す前に流入元を数える
   try {
     aggregateMonthly();
@@ -344,7 +350,7 @@ function aggregateMonthly() {
   });
   writeTable_(ss, MONTHLY_BY_SITE_SHEET_NAME, siteRows);
 
-  // 3. referrer：月ごとの流入元。raw は90日で消えるので、
+  // 3. referrer：月ごとの流入元。raw は35日で消えるので、
   //    すでに書いた月は、raw に残っている期間が前回より短くなったら書き換えない
   var raw = readColumns_(ss.getSheetByName(RAW_SHEET_NAME), ['date', 'siteId', 'referrer']);
   var ref = buildReferrer_(raw);
@@ -369,7 +375,7 @@ function aggregateMonthly() {
     REFERRER_CATEGORIES.forEach(function (c) { row.push(pct_(r.counts[c], r.total)); });
     refRows[month] = row;
   });
-  var refOut = [refHeader.concat(['※rawシートから集計（rawは90日で消える）。サイト内＝github.io・pachi-fukabori.com の別ページから。' + updated])];
+  var refOut = [refHeader.concat(['※rawシートから集計（rawは35日で消える。消える前の月の値は残す）。サイト内＝github.io・pachi-fukabori.com の別ページから。' + updated])];
   Object.keys(refRows).sort().forEach(function (month) { refOut.push(refRows[month]); });
   writeTable_(ss, REFERRER_SHEET_NAME, refOut);
 }
@@ -428,6 +434,110 @@ function buildShares_(ev) {
   return out;
 }
 
+// ===== 流入元の日別まとめ（ref_daily：date, siteId, category, count） =====
+var REF_DAILY_SHEET_NAME = 'ref_daily';
+
+// raw の末尾から、minDate 以降の行だけを読む（raw は日付順に追記される）
+var RECENT_CHUNK = 3000;
+function readRecentRaw_(sheet, names, minDate) {
+  var lastRow = sheet.getLastRow();
+  var out = {};
+  names.forEach(function (n) { out[n] = []; });
+  if (lastRow < 2) return out;
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var dateCol = headers.indexOf('date') + 1;
+  var start = lastRow + 1;
+  while (start > 2) {
+    var from = Math.max(2, start - RECENT_CHUNK);
+    var first = normalizeDate_(sheet.getRange(from, dateCol).getValue());
+    start = from;
+    if (first < minDate) break;
+  }
+  var count = lastRow - start + 1;
+  names.forEach(function (name) {
+    var col = headers.indexOf(name);
+    if (col === -1) return;
+    out[name] = sheet.getRange(start, col + 1, count, 1).getValues().map(function (r) {
+      return name === 'date' ? normalizeDate_(r[0]) : r[0];
+    });
+  });
+  return out;
+}
+
+function readRefDailyRows_(ss) {
+  var sheet = ss.getSheetByName(REF_DAILY_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues().map(function (r) {
+    return [normalizeDate_(r[0]), String(r[1]), String(r[2]), Number(r[3]) || 0];
+  });
+}
+
+// Pure: ref_daily の行 → {date: {site: {区分: 件数}}}
+function refRowsToMap_(rows) {
+  var out = {};
+  rows.forEach(function (r) {
+    var date = r[0], site = r[1], cat = r[2];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !site) return;
+    if (!out[date]) out[date] = {};
+    if (!out[date][site]) out[date][site] = {};
+    out[date][site][cat] = (out[date][site][cat] || 0) + r[3];
+  });
+  return out;
+}
+
+// Pure: 既存の行から dates の日を除き、ref（buildRawSummary_ の .ref）のその日を足す。日付・機種・区分の順
+function mergeRefDaily_(rows, dates, ref) {
+  var drop = {};
+  dates.forEach(function (d) { drop[d] = true; });
+  var out = rows.filter(function (r) { return !drop[r[0]]; });
+  dates.forEach(function (d) {
+    var day = ref[d] || {};
+    Object.keys(day).forEach(function (site) {
+      Object.keys(day[site]).forEach(function (cat) { out.push([d, site, cat, day[site][cat]]); });
+    });
+  });
+  return out.sort(function (a, b) {
+    return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0;
+  });
+}
+
+// Pure: 書き直す日 = 昨日（毎回）＋ raw にあって ref_daily にまだ無い完了日。all なら raw にある完了日すべて
+function refDatesToWrite_(rawDates, savedDates, today, yesterday, all) {
+  var saved = {};
+  savedDates.forEach(function (d) { saved[d] = true; });
+  var want = {};
+  rawDates.forEach(function (d) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d >= today) return;
+    if (all || d === yesterday || !saved[d]) want[d] = true;
+  });
+  return Object.keys(want).sort();
+}
+
+function updateRefDaily_(all) {
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var raw = readColumns_(ss.getSheetByName(RAW_SHEET_NAME), ['date', 'siteId', 'referrer', 'isUU']);
+  var now = new Date();
+  var y = new Date(now.getTime());
+  y.setDate(y.getDate() - 1);
+  var rows = readRefDailyRows_(ss);
+  var uniqRaw = {};
+  raw.date.forEach(function (d) { uniqRaw[d] = true; });
+  var dates = refDatesToWrite_(Object.keys(uniqRaw), rows.map(function (r) { return r[0]; }), formatDate_(now), formatDate_(y), all);
+  if (!dates.length) return 0;
+  var merged = mergeRefDaily_(rows, dates, buildRawSummary_(raw, []).ref);
+  var sheet = ss.getSheetByName(REF_DAILY_SHEET_NAME) || ss.insertSheet(REF_DAILY_SHEET_NAME);
+  sheet.clearContents();
+  var out = [['date', 'siteId', 'category', 'count']].concat(merged);
+  sheet.getRange(1, 1, out.length, 1).setNumberFormat('@');
+  sheet.getRange(1, 1, out.length, 4).setValues(out);
+  return dates.length;
+}
+
+// 一度だけ手で実行：raw に残っている全日の流入元を ref_daily に書く（rawを短くする前に）
+function backfillRefDaily() {
+  Logger.log('ref_daily: ' + updateRefDaily_(true) + ' days');
+}
+
 function getDashboard() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var tz = Session.getScriptTimeZone();
@@ -446,12 +556,18 @@ function getDashboard() {
     daily[d][dailyCols.siteId[i]] = { pv: Number(dailyCols.pv[i]) || 0, uu: Number(dailyCols.uu[i]) || 0 };
   }
 
-  // 今日と、まだ日別集計（毎日2時）が終わっていない昨日は raw から数える
-  var raw = readColumns_(ss.getSheetByName(RAW_SHEET_NAME), ['date', 'siteId', 'referrer', 'isUU']);
+  // 流入元は ref_daily（毎晩まとめたもの）から
+  var ref = refRowsToMap_(readRefDailyRows_(ss));
+
+  // 今日と、まだ毎晩の集計が終わっていない昨日だけ、raw の末尾（新しい行）から数える
   var live = [today];
-  if (!daily[yesterday]) live.push(yesterday);
+  if (!daily[yesterday] || !ref[yesterday]) live.push(yesterday);
+  var raw = readRecentRaw_(ss.getSheetByName(RAW_SHEET_NAME), ['date', 'siteId', 'referrer', 'isUU'], live[live.length - 1]);
   var sum = buildRawSummary_(raw, live);
-  live.forEach(function (d) { daily[d] = sum.pv[d] || {}; });
+  live.forEach(function (d) {
+    daily[d] = sum.pv[d] || {};
+    ref[d] = sum.ref[d] || {};
+  });
 
   var evSheet = ss.getSheetByName(EVENTS_SHEET_NAME);
   var shares = evSheet ? buildShares_(readColumns_(evSheet, ['date', 'siteId', 'event', 'method'])) : {};
@@ -460,7 +576,7 @@ function getDashboard() {
     today: today,
     updated: Utilities.formatDate(now, tz, 'M/d HH:mm'),
     daily: daily,
-    ref: sum.ref,
+    ref: ref,
     shares: shares
   };
 }
@@ -470,6 +586,7 @@ if (typeof module !== 'undefined' && module.exports) {
     countStatsForDate_: countStatsForDate_, toDeleteRuns_: toDeleteRuns_,
     isSimSite_: isSimSite_, classifyReferrer_: classifyReferrer_,
     buildMonthly_: buildMonthly_, buildReferrer_: buildReferrer_,
-    classifyReferrerDetail_: classifyReferrerDetail_, buildRawSummary_: buildRawSummary_, buildShares_: buildShares_
+    classifyReferrerDetail_: classifyReferrerDetail_, buildRawSummary_: buildRawSummary_, buildShares_: buildShares_,
+    refRowsToMap_: refRowsToMap_, mergeRefDaily_: mergeRefDaily_, refDatesToWrite_: refDatesToWrite_
   };
 }
