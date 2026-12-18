@@ -98,3 +98,13 @@ test('originalReferrer uses sa_ref from the old-URL redirect', () => {
   assert.equal(tracker.originalReferrer('?a=1&sa_ref=', 'https://wwi195.github.io/a/'), '');
   assert.equal(tracker.originalReferrer('?a=1', 'https://note.com/'), 'https://note.com/');
 });
+
+test('buildEventPayload は PV ではなく event として送る形を作る', () => {
+  const { buildEventPayload } = require('../tracker.js');
+  const p = buildEventPayload({ siteId: 's', event: 'share', method: 'x', path: '/', ua: 'u', now: new Date(2026, 11, 18, 9, 0) });
+  assert.equal(p.type, 'event');
+  assert.equal(p.event, 'share');
+  assert.equal(p.method, 'x');
+  assert.equal(p.date, '2026-12-18');
+  assert.equal(p.isUU, undefined);
+});

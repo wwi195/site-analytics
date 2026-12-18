@@ -22,6 +22,16 @@ var ALLOWED_SITE_IDS = [
   'pachinko-simulator-hagane',
   'pachinko-simulator-karakuri',
   'pachinko-simulator-ring',
+  'pachinko-simulator-ghoul-chodeka',
+  'pachinko-simulator-index3',
+  'pachinko-mind-check',
+  'pachinko-simulator-megami',
+  'pachinko-simulator-princess',
+  'pachinko-simulator-shanfro',
+  'pachinko-simulator-gundamseed',
+  'pachinko-simulator-kinniku',
+  'pachinko-simulator-oumi5sp',
+  'pachi-fukabori-top',
   'asobiba-gacha',
   'diet-psychology-simulator',
   'kanda-dump-site',
@@ -32,6 +42,9 @@ var ALLOWED_SITE_IDS = [
 ];
 var BOT_UA_PATTERN = /bot|crawler|spider/i;
 var RAW_SHEET_NAME = 'raw';
+var EVENTS_SHEET_NAME = 'events'; // 共有ボタンなどの操作（PVとは別のシートに入れる）
+var ALLOWED_EVENTS = ['share'];
+var ALLOWED_METHODS = ['menu', 'x', 'line', 'save'];
 
 function sanitizeForSheet_(value) {
   var str = String(value == null ? '' : value);
@@ -70,7 +83,27 @@ function doPost(e) {
   }
 
   try {
-    var sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(RAW_SHEET_NAME);
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    if (body.type === 'event') {
+      // 操作の記録。raw（PV）には入れない
+      if (ALLOWED_EVENTS.indexOf(body.event) === -1) return ContentService.createTextOutput('ok');
+      var ev = ss.getSheetByName(EVENTS_SHEET_NAME);
+      if (!ev) {
+        ev = ss.insertSheet(EVENTS_SHEET_NAME);
+        ev.appendRow(['date', 'timestamp', 'siteId', 'event', 'method', 'path']);
+        ev.getRange('A:A').setNumberFormat('@');
+      }
+      ev.appendRow([
+        sanitizeForSheet_(body.date || ''),
+        sanitizeForSheet_(body.timestamp || ''),
+        body.siteId,
+        body.event,
+        ALLOWED_METHODS.indexOf(body.method) === -1 ? 'other' : body.method,
+        sanitizeForSheet_(String(body.path || '').slice(0, 200))
+      ]);
+      return ContentService.createTextOutput('ok');
+    }
+    var sheet = ss.getSheetByName(RAW_SHEET_NAME);
     sheet.appendRow([
       sanitizeForSheet_(body.date || ''),
       sanitizeForSheet_(body.timestamp || ''),

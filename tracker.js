@@ -67,6 +67,19 @@
     };
   }
 
+  function buildEventPayload(opts) {
+    return {
+      type: 'event',
+      siteId: opts.siteId,
+      event: String(opts.event || ''),
+      method: String(opts.method || ''),
+      path: opts.path,
+      ua: opts.ua,
+      timestamp: opts.now.toISOString(),
+      date: formatLocalDate(opts.now)
+    };
+  }
+
   function send(payload, endpoint) {
     try {
       fetch(endpoint, {
@@ -98,6 +111,14 @@
       });
       send(payload, ENDPOINT);
       stripRefParam(location, history);
+      // 共有ボタンなどの操作を数える：window.SiteAnalytics.event('share', 'x')
+      window.SiteAnalytics = {
+        event: function (name, method) {
+          try {
+            send(buildEventPayload({ siteId: siteId, event: name, method: method, path: location.pathname, ua: navigator.userAgent, now: new Date() }), ENDPOINT);
+          } catch (e) {}
+        }
+      };
     } catch (e) {
       // no-op: tracker must never throw into the host page
     }
@@ -111,6 +132,7 @@
       buildUUKey: buildUUKey,
       checkAndMarkUU: checkAndMarkUU,
       buildPayload: buildPayload,
+      buildEventPayload: buildEventPayload,
       originalReferrer: originalReferrer
     };
   } else {
