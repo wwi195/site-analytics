@@ -12,6 +12,7 @@ var ALLOWED_SITE_IDS = [
   'okidoki-simulator',
   'million-god-simulator',
   'pachinko-simulator-sao',
+  'pachinko-simulator-sao-phantom',
   'pachinko-simulator-boukyousei',
   'pachinko-simulator-bancho99',
   'pachinko-simulator-rezero2',
