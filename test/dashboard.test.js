@@ -77,3 +77,37 @@ test('buildReferrer_ は月ごとに区分を数え、集計期間を持つ', ()
   assert.equal(r['2026-12'].from, '2026-12-01');
   assert.equal(r['2026-12'].to, '2026-12-03');
 });
+
+test('classifyReferrerDetail_ は YouTube・インスタも分ける', () => {
+  const d = require('../dashboard.gs');
+  assert.equal(d.classifyReferrerDetail_('https://www.youtube.com/'), 'YouTube');
+  assert.equal(d.classifyReferrerDetail_('https://m.youtube.com/shorts/x'), 'YouTube');
+  assert.equal(d.classifyReferrerDetail_('https://l.instagram.com/?u=x'), 'インスタ');
+  assert.equal(d.classifyReferrerDetail_('https://t.co/x'), 'X');
+  assert.equal(d.classifyReferrerDetail_(''), '直接');
+});
+
+test('buildRawSummary_ は指定日のPV/UUと、全日の流入元を数える', () => {
+  const d = require('../dashboard.gs');
+  const raw = {
+    date: ['2026-12-17', '2026-12-18', '2026-12-18', '2026-12-18'],
+    siteId: ['a', 'a', 'a', 'b'],
+    referrer: ['', 'https://t.co/x', '', 'https://www.youtube.com/'],
+    isUU: [1, 1, 0, 1],
+  };
+  const s = d.buildRawSummary_(raw, ['2026-12-18']);
+  assert.deepStrictEqual(s.pv, { '2026-12-18': { a: { pv: 2, uu: 1 }, b: { pv: 1, uu: 1 } } });
+  assert.deepStrictEqual(s.ref['2026-12-17'], { a: { '直接': 1 } });
+  assert.deepStrictEqual(s.ref['2026-12-18'], { a: { X: 1, '直接': 1 }, b: { YouTube: 1 } });
+});
+
+test('buildShares_ は share だけを日・サイト・方法別に数える', () => {
+  const d = require('../dashboard.gs');
+  const ev = {
+    date: ['2026-12-18', '2026-12-18', '2026-12-18'],
+    siteId: ['a', 'a', 'a'],
+    event: ['share', 'share', 'other'],
+    method: ['x', 'x', 'x'],
+  };
+  assert.deepStrictEqual(d.buildShares_(ev), { '2026-12-18': { a: { x: 2 } } });
+});

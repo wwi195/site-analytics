@@ -6,7 +6,8 @@ var BACKFILL_DAYS = 60;
 
 function doGet(e) {
   return HtmlService.createHtmlOutputFromFile('dashboard')
-    .setTitle('Site Analytics')
+    .setTitle('アクセス解析')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
 
@@ -373,10 +374,102 @@ function aggregateMonthly() {
   writeTable_(ss, REFERRER_SHEET_NAME, refOut);
 }
 
+// ===== スマホ用ダッシュボード（dashboard.html）が1回で読むデータ =====
+var EVENTS_SHEET_NAME = 'events';
+
+// Pure: 流入元を細かめに分ける（ダッシュボード表示用。referrer シートの区分はそのまま）
+function classifyReferrerDetail_(referrer) {
+  var ref = String(referrer == null ? '' : referrer).replace(/^'/, '').trim();
+  var m = ref.match(/^[a-z][a-z0-9+.-]*:\/\/([^\/?#:]+)/i);
+  var host = (m ? m[1] : ref).toLowerCase();
+  var is = function (domain) { return host === domain || host.slice(-(domain.length + 1)) === '.' + domain; };
+  if (ref && (is('youtube.com') || is('youtu.be'))) return 'YouTube';
+  if (ref && is('instagram.com')) return 'インスタ';
+  return classifyReferrer_(ref);
+}
+
+// Pure: raw の列 → { pv: {date: {site: {pv, uu}}}, ref: {date: {site: {区分: 件数}}} }
+function buildRawSummary_(raw, dates) {
+  var want = {};
+  (dates || []).forEach(function (d) { want[d] = true; });
+  var pv = {};
+  var ref = {};
+  for (var i = 0; i < raw.date.length; i++) {
+    var date = String(raw.date[i] || '');
+    var site = raw.siteId[i];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !site) continue;
+    if (want[date]) {
+      if (!pv[date]) pv[date] = {};
+      if (!pv[date][site]) pv[date][site] = { pv: 0, uu: 0 };
+      pv[date][site].pv += 1;
+      if (Number(raw.isUU[i]) === 1) pv[date][site].uu += 1;
+    }
+    var c = classifyReferrerDetail_(raw.referrer[i]);
+    if (!ref[date]) ref[date] = {};
+    if (!ref[date][site]) ref[date][site] = {};
+    ref[date][site][c] = (ref[date][site][c] || 0) + 1;
+  }
+  return { pv: pv, ref: ref };
+}
+
+// Pure: events の列 → {date: {site: {method: 件数}}}（共有だけ）
+function buildShares_(ev) {
+  var out = {};
+  for (var i = 0; i < ev.date.length; i++) {
+    if (ev.event[i] !== 'share') continue;
+    var date = String(ev.date[i] || '');
+    var site = ev.siteId[i];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !site) continue;
+    var method = String(ev.method[i] || 'other');
+    if (!out[date]) out[date] = {};
+    if (!out[date][site]) out[date][site] = {};
+    out[date][site][method] = (out[date][site][method] || 0) + 1;
+  }
+  return out;
+}
+
+function getDashboard() {
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var tz = Session.getScriptTimeZone();
+  var now = new Date();
+  var today = formatDate_(now);
+  var y = new Date(now.getTime());
+  y.setDate(y.getDate() - 1);
+  var yesterday = formatDate_(y);
+
+  var dailyCols = readColumns_(ss.getSheetByName(DAILY_SHEET_NAME), ['date', 'siteId', 'pv', 'uu']);
+  var daily = {};
+  for (var i = 0; i < dailyCols.date.length; i++) {
+    var d = String(dailyCols.date[i] || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !dailyCols.siteId[i]) continue;
+    if (!daily[d]) daily[d] = {};
+    daily[d][dailyCols.siteId[i]] = { pv: Number(dailyCols.pv[i]) || 0, uu: Number(dailyCols.uu[i]) || 0 };
+  }
+
+  // 今日と、まだ日別集計（毎日2時）が終わっていない昨日は raw から数える
+  var raw = readColumns_(ss.getSheetByName(RAW_SHEET_NAME), ['date', 'siteId', 'referrer', 'isUU']);
+  var live = [today];
+  if (!daily[yesterday]) live.push(yesterday);
+  var sum = buildRawSummary_(raw, live);
+  live.forEach(function (d) { daily[d] = sum.pv[d] || {}; });
+
+  var evSheet = ss.getSheetByName(EVENTS_SHEET_NAME);
+  var shares = evSheet ? buildShares_(readColumns_(evSheet, ['date', 'siteId', 'event', 'method'])) : {};
+
+  return {
+    today: today,
+    updated: Utilities.formatDate(now, tz, 'M/d HH:mm'),
+    daily: daily,
+    ref: sum.ref,
+    shares: shares
+  };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     countStatsForDate_: countStatsForDate_, toDeleteRuns_: toDeleteRuns_,
     isSimSite_: isSimSite_, classifyReferrer_: classifyReferrer_,
-    buildMonthly_: buildMonthly_, buildReferrer_: buildReferrer_
+    buildMonthly_: buildMonthly_, buildReferrer_: buildReferrer_,
+    classifyReferrerDetail_: classifyReferrerDetail_, buildRawSummary_: buildRawSummary_, buildShares_: buildShares_
   };
 }

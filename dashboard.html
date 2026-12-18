@@ -1,121 +1,443 @@
 <!DOCTYPE html>
-<html>
+<html lang="ja">
 <head>
   <base target="_top">
   <meta charset="utf-8">
-  <script src="https://www.gstatic.com/charts/loader.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
-    body { font-family: sans-serif; margin: 24px; }
-    select { font-size: 14px; padding: 4px; margin-bottom: 16px; }
-    table { border-collapse: collapse; margin-top: 16px; }
-    th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: right; }
+    :root {
+      --bg: #f6f7f9; --card: #fff; --ink: #1d2330; --sub: #6b7280; --line: #e5e7eb;
+      --pv: #2563eb; --uu: #93c5fd; --up: #059669; --down: #dc2626; --share: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+      font-size: 15px; -webkit-text-size-adjust: 100%; }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 12px 12px 40px; }
+    header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 2px 10px; }
+    h1 { font-size: 19px; margin: 0; }
+    #updated { color: var(--sub); font-size: 12px; }
+    select { width: 100%; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+    .chips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 10px 0 12px; }
+    @media (max-width: 520px) { .chips { grid-template-columns: repeat(3, 1fr); } }
+    .chip { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 8px 4px; font-size: 14px; cursor: pointer; }
+    .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .card, .box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+    .card { padding: 10px 10px 9px; min-width: 0; }
+    .card .k { color: var(--sub); font-size: 12px; white-space: nowrap; }
+    .card .v { font-size: 24px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .card .d { font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--sub); }
+    .box { padding: 12px; margin-top: 12px; }
+    .box h2 { font-size: 15px; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .box h2 small { color: var(--sub); font-weight: 400; font-size: 12px; }
+    #chart { width: 100%; height: 200px; position: relative; }
+    #chart svg { display: block; }
+    #tip { position: absolute; pointer-events: none; background: var(--ink); color: #fff; font-size: 12px; padding: 4px 7px; border-radius: 6px; white-space: nowrap; display: none; }
+    .legend { display: flex; gap: 12px; font-size: 12px; color: var(--sub); margin-top: 4px; }
+    .legend i { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+    th { color: var(--sub); font-weight: 400; font-size: 12px; text-align: right; padding: 4px 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    td { text-align: right; padding: 8px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
     th:first-child, td:first-child { text-align: left; }
-    #chart { width: 100%; max-width: 800px; height: 320px; }
+    td.name { max-width: 0; width: 46%; overflow: hidden; text-overflow: ellipsis; }
+    tr.link { cursor: pointer; } tr.link:active { background: #f1f5f9; }
+    .rank { color: var(--sub); display: inline-block; width: 1.6em; }
+    .bar { display: grid; grid-template-columns: 6.5em 1fr 4.2em; align-items: center; gap: 8px; margin: 7px 0; font-size: 14px; }
+    .bar .track { background: #eef2f7; border-radius: 4px; height: 10px; overflow: hidden; }
+    .bar .fill { height: 100%; background: var(--pv); border-radius: 4px; }
+    .bar .n { text-align: right; color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums; }
+    .note { color: var(--sub); font-size: 12px; margin-top: 6px; line-height: 1.5; }
+    #status { color: var(--sub); padding: 30px 0; text-align: center; }
+    @media (max-width: 380px) { .card .v { font-size: 20px; } }
   </style>
 </head>
 <body>
-  <h1>Site Analytics</h1>
-  <select id="siteSelect"></select>
-  <p id="status">読み込み中…</p>
-  <div id="chart"></div>
-  <table id="statsTable">
-    <thead><tr><th>date</th><th>pv</th><th>uu</th></tr></thead>
-    <tbody></tbody>
-  </table>
+<div class="wrap">
+  <header><h1>アクセス解析</h1><span id="updated"></span></header>
+  <select id="site"></select>
+  <div class="chips" id="periods"></div>
+  <div id="status">読み込み中…</div>
+  <div id="main" style="display:none">
+    <div class="cards">
+      <div class="card"><div class="k">表示回数</div><div class="v" id="cPv">-</div><div class="d" id="dPv"></div></div>
+      <div class="card"><div class="k">訪問者</div><div class="v" id="cUu">-</div><div class="d" id="dUu"></div></div>
+      <div class="card"><div class="k">共有</div><div class="v" id="cSh">-</div><div class="d" id="dSh"></div></div>
+    </div>
+    <div class="note" id="cmpNote"></div>
+    <div class="box">
+      <h2><span id="chartTitle">推移</span><small id="chartSub"></small></h2>
+      <div id="chart"><div id="tip"></div></div>
+      <div class="legend"><span><i style="background:var(--pv)"></i>表示回数</span><span><i style="background:var(--uu)"></i>訪問者</span></div>
+    </div>
+    <div class="box" id="rankBox">
+      <h2><span>機種ランキング</span><small>タップで機種別に</small></h2>
+      <table><thead><tr><th>機種</th><th>表示回数</th><th>前期間比</th><th>共有</th></tr></thead><tbody id="rank"></tbody></table>
+    </div>
+    <div class="box">
+      <h2><span>どこから来たか</span><small id="refSub"></small></h2>
+      <div id="ref"></div>
+      <div class="note">※来た元は直近90日分だけ残っています。サイト内＝ほかの機種やトップページから。</div>
+    </div>
+    <div class="box">
+      <h2><span>共有の内訳</span><small>2026/12/18から計測</small></h2>
+      <div id="share"></div>
+    </div>
+    <div class="box">
+      <h2><span>月ごと</span><small>今月は今日まで</small></h2>
+      <table><thead><tr><th>月</th><th>表示回数</th><th>訪問者</th><th>1日平均</th><th>共有</th></tr></thead><tbody id="monthly"></tbody></table>
+    </div>
+    <div class="note">訪問者＝その日に開いた人の数（日ごとの合計）。前日分は毎日2時に確定、今日の分は開いた時点で数えています。</div>
+  </div>
+</div>
 
-  <script>
-    google.charts.load('current', { packages: ['corechart'] });
+<script>
+var NAMES = {
+  'pachinko-simulator-ghoul': '東京喰種',
+  'pachinko-simulator-ghoul-rush': '東京喰種 RUSH演出',
+  'pachinko-simulator-ghoul-idle': '東京喰種 放置',
+  'pachinko-simulator-ghoul-chodeka': '東京喰種 超デカ 1/999',
+  'pachinko-simulator-ghouldeka': '東京喰種 超デカ超一撃',
+  'pachinko-simulator-ghouldeka-rush': '東京喰種 超デカ超一撃 RUSH演出',
+  'pachinko-simulator-garo': '牙狼7500',
+  'pachinko-simulator-hagane': '牙狼13',
+  'pachinko-simulator-karakuri': 'からくりサーカス2',
+  'pachinko-simulator-ring': 'リング 最恐1/399',
+  'pachinko-simulator-sao': 'SAO アリシゼーション',
+  'pachinko-simulator-boukyousei': '北斗の拳11 暴凶星',
+  'pachinko-simulator-bancho99': '番長 漢の頂',
+  'pachinko-simulator-rezero2': 'リゼロ season2',
+  'pachinko-simulator-kishin2': 'リゼロ 鬼がかり2',
+  'pachinko-simulator-lycoris': 'リコリス・リコイル',
+  'pachinko-simulator-juoh': '獣王 獅子の一撃',
+  'pachinko-simulator-youkaiwatch': '妖怪ウォッチ',
+  'pachinko-simulator-index3': 'とある魔術の禁書目録3',
+  'pachinko-simulator-megami': '女神のカフェテラス',
+  'pachinko-simulator-princess': 'プリンセス・プリンシパル',
+  'pachinko-simulator-shanfro': 'シャングリラ・フロンティア',
+  'pachinko-simulator-gundamseed': 'ガンダムSEED',
+  'pachinko-simulator-kinniku': 'キン肉マン',
+  'pachinko-simulator-oumi5sp': '大海物語5SP',
+  'juggler-simulator': 'マイジャグラーV',
+  'okidoki-simulator': '沖ドキ',
+  'million-god-simulator': 'ミリオンゴッド',
+  'pachi-fukabori-top': 'トップページ',
+  'pachinko-mind-check': 'パチンコ心理チェック',
+  'portfolio': 'ポートフォリオ',
+  'kenzai-note': '建材ノート',
+  'asobiba-gacha': 'あそび場ガチャ',
+  'diet-psychology-simulator': 'ダイエット心理',
+  'kanda-dump-site': '神田ダンプ',
+  'keiba-jockey-simulator': '競馬 騎手',
+  'keiba-jockey-simulator2': '競馬 騎手2',
+  'health-calendar': '健康カレンダー',
+  'matsuri-navi': '祭りナビ'
+};
+var SLOTS = ['juggler-simulator', 'okidoki-simulator', 'million-god-simulator'];
+var REF_ORDER = ['検索', 'X', 'YouTube', 'インスタ', 'note', '直接', 'サイト内', 'その他'];
+var SHARE_NAMES = { menu: '共有メニュー', x: 'Xに投稿', line: 'LINEで送る', save: '画像を保存', other: 'その他' };
+var PERIODS = [
+  { id: 'today', label: '今日', days: 1 },
+  { id: '7', label: '7日間', days: 7 },
+  { id: '28', label: '28日間', days: 28 },
+  { id: '90', label: '90日間', days: 90 },
+  { id: 'month', label: '今月', days: 0 },
+  { id: 'all', label: '全期間', days: 0 }
+];
+var ALL_SIMS = '__sims__';
 
-    function init() {
-      google.script.run
-        .withSuccessHandler(populateSiteSelect)
-        .withFailureHandler(showError)
-        .getSiteList();
-    }
+var D = null;
+var state = { site: ALL_SIMS, period: '28' };
 
-    function setStatus(text) {
-      document.getElementById('status').textContent = text;
-    }
+function nameOf(id) { return NAMES[id] || id; }
+function isSim(id) { return id.indexOf('pachinko-simulator-') === 0 || SLOTS.indexOf(id) !== -1 || id === 'pachi-fukabori-top'; }
+function fmt(n) { return Number(n || 0).toLocaleString('ja-JP'); }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
-    function showError(err) {
-      setStatus('読み込みに失敗しました: ' + (err && err.message ? err.message : err));
-    }
+function addDays(dateStr, n) {
+  var p = dateStr.split('-');
+  var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + n);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function dateList(from, to) {
+  var out = [];
+  for (var d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+function shortDate(d) { var p = d.split('-'); return Number(p[1]) + '/' + Number(p[2]); }
 
-    function populateSiteSelect(siteIds) {
-      var select = document.getElementById('siteSelect');
-      select.innerHTML = '';
-      siteIds.forEach(function (siteId) {
-        var option = document.createElement('option');
-        option.value = siteId;
-        option.textContent = siteId;
-        select.appendChild(option);
-      });
-      select.addEventListener('change', function () {
-        loadStats(select.value);
-      });
-      if (siteIds.length > 0) {
-        loadStats(siteIds[0]);
-      } else {
-        setStatus('まだデータがありません');
-      }
-    }
+function inScope(siteId) {
+  if (state.site === ALL_SIMS) return isSim(siteId);
+  return siteId === state.site;
+}
 
-    // Switching sites quickly starts several requests; only the latest may render,
-    // otherwise a slower earlier response paints another site's numbers.
-    var latestRequest = 0;
+function sumDay(date) {
+  var day = D.daily[date] || {};
+  var pv = 0, uu = 0;
+  Object.keys(day).forEach(function (s) { if (inScope(s)) { pv += day[s].pv; uu += day[s].uu; } });
+  return { pv: pv, uu: uu };
+}
+function sharesDay(date) {
+  var day = D.shares[date] || {};
+  var n = 0;
+  Object.keys(day).forEach(function (s) {
+    if (!inScope(s)) return;
+    Object.keys(day[s]).forEach(function (m) { n += day[s][m]; });
+  });
+  return n;
+}
 
-    function loadStats(siteId) {
-      var requestId = ++latestRequest;
-      setStatus('読み込み中…');
-      renderTable([]);
-      google.script.run.withFailureHandler(showError).withSuccessHandler(function (dailyRows) {
-        if (requestId !== latestRequest) return;
-        google.script.run.withFailureHandler(showError).withSuccessHandler(function (todayRow) {
-          if (requestId !== latestRequest) return;
-          renderStats(mergeStats(dailyRows, todayRow));
-          setStatus('');
-        }).getTodayStats(siteId);
-      }).getDashboardData(siteId);
-    }
+function firstDate() {
+  var ds = Object.keys(D.daily).sort();
+  return ds.length ? ds[0] : D.today;
+}
 
-    function mergeStats(dailyRows, todayRow) {
-      var rows = dailyRows.slice();
-      if (todayRow && rows.length > 0 && rows[rows.length - 1].date === todayRow.date) {
-        rows[rows.length - 1] = todayRow;
-      } else if (todayRow) {
-        rows.push(todayRow);
-      }
-      return rows;
-    }
+// 期間 → { dates, prev（比べる前の期間）, prevLabel }
+function range() {
+  var p = PERIODS.filter(function (x) { return x.id === state.period; })[0];
+  var to = D.today;
+  if (p.id === 'all') return { dates: dateList(firstDate(), to), prev: null };
+  if (p.id === 'month') {
+    var from = to.slice(0, 8) + '01';
+    var n = dateList(from, to).length;
+    var lastMonthFirst = addDays(from, -1).slice(0, 8) + '01';
+    return { dates: dateList(from, to), prev: dateList(lastMonthFirst, addDays(lastMonthFirst, n - 1)), prevLabel: '先月の同じ日数' };
+  }
+  var f = addDays(to, -(p.days - 1));
+  return { dates: dateList(f, to), prev: dateList(addDays(f, -p.days), addDays(f, -1)), prevLabel: p.id === 'today' ? '昨日' : 'その前の' + p.label };
+}
 
-    function renderStats(rows) {
-      renderTable(rows);
-      renderChart(rows);
-    }
+function total(dates) {
+  var t = { pv: 0, uu: 0, sh: 0 };
+  dates.forEach(function (d) { var s = sumDay(d); t.pv += s.pv; t.uu += s.uu; t.sh += sharesDay(d); });
+  return t;
+}
 
-    function renderTable(rows) {
-      var tbody = document.querySelector('#statsTable tbody');
-      tbody.innerHTML = '';
-      rows.forEach(function (row) {
-        var tr = document.createElement('tr');
-        tr.innerHTML = '<td>' + row.date + '</td><td>' + row.pv + '</td><td>' + row.uu + '</td>';
-        tbody.appendChild(tr);
-      });
-    }
+function delta(now, before) {
+  if (!before) return now ? '<span class="up">新規</span>' : '<span class="flat">±0</span>';
+  var r = Math.round((now - before) / before * 100);
+  if (r > 0) return '<span class="up">↑' + r + '%</span>';
+  if (r < 0) return '<span class="down">↓' + Math.abs(r) + '%</span>';
+  return '<span class="flat">±0%</span>';
+}
 
-    function renderChart(rows) {
-      var data = new google.visualization.DataTable();
-      data.addColumn('string', 'date');
-      data.addColumn('number', 'PV');
-      data.addColumn('number', 'UU');
-      rows.forEach(function (row) {
-        data.addRow([row.date, row.pv, row.uu]);
-      });
-      var chart = new google.visualization.LineChart(document.getElementById('chart'));
-      chart.draw(data, { legend: { position: 'top' }, curveType: 'function' });
-    }
+function render() {
+  var r = range();
+  var t = total(r.dates);
+  var pt = r.prev ? total(r.prev) : null;
+  document.getElementById('cPv').textContent = fmt(t.pv);
+  document.getElementById('cUu').textContent = fmt(t.uu);
+  document.getElementById('cSh').textContent = fmt(t.sh);
+  document.getElementById('dPv').innerHTML = pt ? delta(t.pv, pt.pv) : '';
+  document.getElementById('dUu').innerHTML = pt ? delta(t.uu, pt.uu) : '';
+  document.getElementById('dSh').innerHTML = pt ? delta(t.sh, pt.sh) : '';
+  document.getElementById('cmpNote').textContent = pt ? '↑↓は' + r.prevLabel + 'との比較' : '';
+  renderChart(r.dates);
+  renderRank(r);
+  renderRef(r.dates);
+  renderShare(r.dates);
+  renderMonthly();
+}
 
-    google.charts.setOnLoadCallback(init);
-  </script>
+function renderChart(dates) {
+  var box = document.getElementById('chart');
+  var tip = document.getElementById('tip');
+  var old = box.querySelector('svg'); if (old) old.remove();
+  tip.style.display = 'none';
+  var monthly = dates.length > 120;
+  var pts;
+  if (monthly) {
+    var m = {};
+    dates.forEach(function (d) { var k = d.slice(0, 7); var s = sumDay(d); if (!m[k]) m[k] = { pv: 0, uu: 0 }; m[k].pv += s.pv; m[k].uu += s.uu; });
+    pts = Object.keys(m).sort().map(function (k) { return { label: k.slice(2).replace('-', '/'), pv: m[k].pv, uu: m[k].uu }; });
+  } else {
+    pts = dates.map(function (d) { var s = sumDay(d); return { label: shortDate(d), pv: s.pv, uu: s.uu }; });
+  }
+  document.getElementById('chartTitle').textContent = monthly ? '月ごとの推移' : '日ごとの推移';
+  document.getElementById('chartSub').textContent = state.site === ALL_SIMS ? 'シミュレーター全体' : nameOf(state.site);
+  var W = box.clientWidth || 320, H = 200, L = 40, R = 10, T = 26, B = 22;
+  var max = Math.max(1, Math.max.apply(null, pts.map(function (p) { return p.pv; })));
+  var step = Math.pow(10, Math.floor(Math.log10(max)));
+  if (max / step <= 2) step /= 2;
+  var nice = Math.ceil(max / step) * step;
+  var n = pts.length;
+  var x = function (i) { return n === 1 ? L + (W - L - R) / 2 : L + i * (W - L - R) / (n - 1); };
+  var y = function (v) { return T + (H - T - B) * (1 - v / nice); };
+  var svg = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">';
+  for (var g = 0; g <= nice + 1e-9; g += step) {
+    svg += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(g) + '" y2="' + y(g) + '" stroke="#eef0f3"/>';
+    svg += '<text x="' + (L - 6) + '" y="' + (y(g) + 4) + '" font-size="10" fill="#9aa1ad" text-anchor="end">' + fmt(Math.round(g)) + '</text>';
+  }
+  var line = function (key) { return pts.map(function (p, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p[key]).toFixed(1); }).join(' '); };
+  if (n > 1) {
+    svg += '<path d="' + line('pv') + ' L' + x(n - 1) + ' ' + y(0) + ' L' + x(0) + ' ' + y(0) + 'Z" fill="rgba(37,99,235,.08)"/>';
+    svg += '<path d="' + line('uu') + '" fill="none" stroke="#93c5fd" stroke-width="2"/>';
+    svg += '<path d="' + line('pv') + '" fill="none" stroke="#2563eb" stroke-width="2.2"/>';
+  } else {
+    svg += '<circle cx="' + x(0) + '" cy="' + y(pts[0].uu) + '" r="4" fill="#93c5fd"/>';
+    svg += '<circle cx="' + x(0) + '" cy="' + y(pts[0].pv) + '" r="5" fill="#2563eb"/>';
+  }
+  var every = Math.max(1, Math.ceil(n / 6));
+  pts.forEach(function (p, i) {
+    if (i % every === 0 && (n - 1 - i >= every / 2 || i === n - 1)) svg += '<text x="' + x(i) + '" y="' + (H - 6) + '" font-size="10" fill="#9aa1ad" text-anchor="middle">' + p.label + '</text>';
+    else if (i === n - 1) svg += '<text x="' + x(i) + '" y="' + (H - 6) + '" font-size="10" fill="#9aa1ad" text-anchor="end">' + p.label + '</text>';
+  });
+  svg += '<line id="cur" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" stroke="#cbd5e1" visibility="hidden"/>';
+  svg += '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="transparent" id="hit"/>';
+  svg += '</svg>';
+  box.insertAdjacentHTML('afterbegin', svg);
+  var hit = box.querySelector('#hit'), cur = box.querySelector('#cur');
+  var show = function (ev) {
+    var rect = box.getBoundingClientRect();
+    var cx = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
+    var i = n === 1 ? 0 : Math.round((cx - L) / ((W - L - R) / (n - 1)));
+    i = Math.max(0, Math.min(n - 1, i));
+    cur.setAttribute('x1', x(i)); cur.setAttribute('x2', x(i)); cur.setAttribute('visibility', 'visible');
+    tip.textContent = pts[i].label + '　表示 ' + fmt(pts[i].pv) + '／訪問者 ' + fmt(pts[i].uu);
+    tip.style.display = 'block';
+    var tx = Math.min(Math.max(x(i) - tip.offsetWidth / 2, 0), W - tip.offsetWidth);
+    tip.style.left = tx + 'px'; tip.style.top = '0px';
+  };
+  var hide = function () { tip.style.display = 'none'; cur.setAttribute('visibility', 'hidden'); };
+  hit.addEventListener('mousemove', show); hit.addEventListener('touchstart', show, { passive: true });
+  hit.addEventListener('touchmove', show, { passive: true }); hit.addEventListener('mouseleave', hide);
+}
+
+function renderRank(r) {
+  var box = document.getElementById('rankBox');
+  if (state.site !== ALL_SIMS) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  var sites = {};
+  var get = function (s) { return sites[s] || (sites[s] = { pv: 0, prev: 0, sh: 0 }); };
+  r.dates.forEach(function (d) {
+    var day = D.daily[d] || {};
+    Object.keys(day).forEach(function (s) { if (isSim(s)) get(s).pv += day[s].pv; });
+    var sd = D.shares[d] || {};
+    Object.keys(sd).forEach(function (s) {
+      if (!isSim(s)) return;
+      Object.keys(sd[s]).forEach(function (m) { get(s).sh += sd[s][m]; });
+    });
+  });
+  (r.prev || []).forEach(function (d) {
+    var day = D.daily[d] || {};
+    Object.keys(day).forEach(function (s) { if (isSim(s)) get(s).prev += day[s].pv; });
+  });
+  var ids = Object.keys(sites).filter(function (s) { return sites[s].pv || sites[s].sh; })
+    .sort(function (a, b) { return sites[b].pv - sites[a].pv || sites[b].sh - sites[a].sh; });
+  document.getElementById('rank').innerHTML = ids.length ? ids.map(function (s, i) {
+    var v = sites[s];
+    return '<tr class="link" data-site="' + esc(s) + '"><td class="name"><span class="rank">' + (i + 1) + '</span>' + esc(nameOf(s)) + '</td><td>' + fmt(v.pv) + '</td><td>' + (r.prev ? delta(v.pv, v.prev) : '<span class="flat">-</span>') + '</td><td>' + (v.sh ? fmt(v.sh) : '<span class="flat">-</span>') + '</td></tr>';
+  }).join('') : '<tr><td colspan="4" class="flat">この期間のデータはまだありません</td></tr>';
+  Array.prototype.forEach.call(document.querySelectorAll('#rank tr.link'), function (tr) {
+    tr.addEventListener('click', function () { setSite(tr.getAttribute('data-site')); window.scrollTo(0, 0); });
+  });
+}
+
+function renderRef(dates) {
+  var c = {}, all = 0, first = null;
+  dates.forEach(function (d) {
+    var day = D.ref[d]; if (!day) return;
+    Object.keys(day).forEach(function (s) {
+      if (!inScope(s)) return;
+      Object.keys(day[s]).forEach(function (k) { c[k] = (c[k] || 0) + day[s][k]; all += day[s][k]; if (!first || d < first) first = d; });
+    });
+  });
+  document.getElementById('refSub').textContent = first && first > dates[0] ? shortDate(first) + '以降の分' : '';
+  var keys = REF_ORDER.filter(function (k) { return c[k]; }).sort(function (a, b) { return c[b] - c[a]; });
+  document.getElementById('ref').innerHTML = all ? keys.map(function (k) {
+    var pct = Math.round(c[k] / all * 1000) / 10;
+    return '<div class="bar"><span>' + k + '</span><div class="track"><div class="fill" style="width:' + (c[k] / c[keys[0]] * 100) + '%"></div></div><span class="n">' + pct + '%</span></div>';
+  }).join('') : '<div class="flat">この期間のデータはありません</div>';
+}
+
+function renderShare(dates) {
+  var c = {}, all = 0;
+  dates.forEach(function (d) {
+    var day = D.shares[d] || {};
+    Object.keys(day).forEach(function (s) {
+      if (!inScope(s)) return;
+      Object.keys(day[s]).forEach(function (m) { c[m] = (c[m] || 0) + day[s][m]; all += day[s][m]; });
+    });
+  });
+  var keys = Object.keys(c).sort(function (a, b) { return c[b] - c[a]; });
+  document.getElementById('share').innerHTML = all ? keys.map(function (k) {
+    return '<div class="bar"><span>' + (SHARE_NAMES[k] || k) + '</span><div class="track"><div class="fill" style="background:var(--share);width:' + (c[k] / c[keys[0]] * 100) + '%"></div></div><span class="n">' + fmt(c[k]) + '回</span></div>';
+  }).join('') : '<div class="flat">この期間の共有はまだありません</div>';
+}
+
+function renderMonthly() {
+  var m = {};
+  Object.keys(D.daily).forEach(function (d) {
+    var k = d.slice(0, 7); var s = sumDay(d);
+    if (!m[k]) m[k] = { pv: 0, uu: 0, sh: 0, days: 0 };
+    m[k].pv += s.pv; m[k].uu += s.uu; m[k].days += 1;
+  });
+  Object.keys(D.shares).forEach(function (d) { var k = d.slice(0, 7); if (m[k]) m[k].sh += sharesDay(d); });
+  var ks = Object.keys(m).sort().reverse().filter(function (k) { return m[k].pv || m[k].sh; });
+  document.getElementById('monthly').innerHTML = ks.length ? ks.map(function (k) {
+    var v = m[k];
+    var p = k.split('-');
+    return '<tr><td>' + p[0].slice(2) + '年' + Number(p[1]) + '月</td><td>' + fmt(v.pv) + '</td><td>' + fmt(v.uu) + '</td><td>' + fmt(Math.round(v.pv / Math.max(1, v.days))) + '</td><td>' + (v.sh ? fmt(v.sh) : '<span class="flat">-</span>') + '</td></tr>';
+  }).join('') : '<tr><td colspan="5" class="flat">データはまだありません</td></tr>';
+}
+
+function setSite(id) {
+  state.site = id;
+  document.getElementById('site').value = id;
+  render();
+}
+
+function buildControls() {
+  var ids = {};
+  Object.keys(D.daily).forEach(function (d) { Object.keys(D.daily[d]).forEach(function (s) { ids[s] = true; }); });
+  var all = Object.keys(ids);
+  var byName = function (a, b) { return nameOf(a).localeCompare(nameOf(b), 'ja'); };
+  var sims = all.filter(isSim).sort(byName);
+  var others = all.filter(function (s) { return !isSim(s); }).sort(byName);
+  var opt = function (s) { return '<option value="' + esc(s) + '">' + esc(nameOf(s)) + '</option>'; };
+  var sel = document.getElementById('site');
+  var html = '<option value="' + ALL_SIMS + '">シミュレーター全体</option><optgroup label="機種">' + sims.map(opt).join('') + '</optgroup>';
+  if (others.length) html += '<optgroup label="ほかのサイト">' + others.map(opt).join('') + '</optgroup>';
+  sel.innerHTML = html;
+  sel.addEventListener('change', function () { setSite(sel.value); });
+  var pc = document.getElementById('periods');
+  pc.innerHTML = PERIODS.map(function (p) { return '<button class="chip' + (p.id === state.period ? ' on' : '') + '" data-p="' + p.id + '">' + p.label + '</button>'; }).join('');
+  Array.prototype.forEach.call(pc.querySelectorAll('.chip'), function (b) {
+    b.addEventListener('click', function () {
+      state.period = b.getAttribute('data-p');
+      Array.prototype.forEach.call(pc.querySelectorAll('.chip'), function (x2) { x2.classList.toggle('on', x2 === b); });
+      render();
+    });
+  });
+}
+
+var resizeTimer = null;
+window.addEventListener('resize', function () {
+  if (!D) return;
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(function () { renderChart(range().dates); }, 150);
+});
+
+function start(data) {
+  D = data;
+  document.getElementById('updated').textContent = data.updated + ' 時点';
+  document.getElementById('status').style.display = 'none';
+  document.getElementById('main').style.display = '';
+  buildControls();
+  render();
+}
+
+if (window.google && google.script && google.script.run) {
+  google.script.run
+    .withSuccessHandler(start)
+    .withFailureHandler(function (err) {
+      document.getElementById('status').textContent = '読み込みに失敗しました: ' + (err && err.message ? err.message : err);
+    })
+    .getDashboard();
+} else if (window.SAMPLE_DATA) {
+  start(window.SAMPLE_DATA); // ローカル確認用
+}
+</script>
 </body>
 </html>
