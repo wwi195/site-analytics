@@ -123,6 +123,7 @@ var NAMES = {
   'okidoki-simulator': '沖ドキ',
   'million-god-simulator': 'ミリオンゴッド',
   'pachi-fukabori-top': 'トップページ',
+  'pachi-hantei': 'ふかぼり判定',
   'pachinko-mind-check': 'パチンコ心理チェック',
   'portfolio': 'ポートフォリオ',
   'kenzai-note': '建材ノート',
@@ -151,7 +152,7 @@ var D = null;
 var state = { site: ALL_SIMS, period: '28' };
 
 function nameOf(id) { return NAMES[id] || id; }
-function isSim(id) { return id.indexOf('pachinko-simulator-') === 0 || SLOTS.indexOf(id) !== -1 || id === 'pachi-fukabori-top'; }
+function isSim(id) { return id.indexOf('pachinko-simulator-') === 0 || SLOTS.indexOf(id) !== -1 || id === 'pachi-fukabori-top' || id === 'pachi-hantei'; }
 function fmt(n) { return Number(n || 0).toLocaleString('ja-JP'); }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
