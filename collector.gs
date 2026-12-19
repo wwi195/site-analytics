@@ -34,6 +34,7 @@ var ALLOWED_SITE_IDS = [
   'pachinko-simulator-oumi5sp',
   'pachi-fukabori-top',
   'pachi-hantei',
+  'pachi-riron',
   'asobiba-gacha',
   'diet-psychology-simulator',
   'kanda-dump-site',

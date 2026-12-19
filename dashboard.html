@@ -17,6 +17,8 @@
     header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 2px 10px; }
     h1 { font-size: 19px; margin: 0; }
     #updated { color: var(--sub); font-size: 12px; }
+    .siterow { display: flex; gap: 8px; }
+    #backAll { flex: none; font-size: 15px; font-weight: 700; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); cursor: pointer; }
     select { width: 100%; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
     .chips { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 10px 0 12px; }
     @media (max-width: 520px) { .chips { grid-template-columns: repeat(3, 1fr); } }
@@ -56,7 +58,7 @@
 <body>
 <div class="wrap">
   <header><h1>アクセス解析</h1><span id="updated"></span></header>
-  <select id="site"></select>
+  <div class="siterow"><button id="backAll" type="button" style="display:none">← 全体へ</button><select id="site"></select></div>
   <div class="chips" id="periods"></div>
   <div id="status">読み込み中…</div>
   <div id="main" style="display:none">
@@ -105,7 +107,7 @@ var NAMES = {
   'pachinko-simulator-karakuri': 'からくりサーカス2',
   'pachinko-simulator-ring': 'リング 最恐1/399',
   'pachinko-simulator-sao': 'SAO アリシゼーション',
-  'pachinko-simulator-sao-phantom': 'SAO ファントム・バレット',
+  'pachinko-simulator-sao-phantom': 'SAOファントムバレット',
   'pachinko-simulator-boukyousei': '北斗の拳11 暴凶星',
   'pachinko-simulator-bancho99': '番長 漢の頂',
   'pachinko-simulator-rezero2': 'リゼロ season2',
@@ -125,6 +127,7 @@ var NAMES = {
   'million-god-simulator': 'ミリオンゴッド',
   'pachi-fukabori-top': 'トップページ',
   'pachi-hantei': 'ふかぼり判定',
+  'pachi-riron': '実戦の理論値',
   'pachinko-mind-check': 'パチンコ心理チェック',
   'portfolio': 'ポートフォリオ',
   'kenzai-note': '建材ノート',
@@ -153,7 +156,7 @@ var D = null;
 var state = { site: ALL_SIMS, period: '28' };
 
 function nameOf(id) { return NAMES[id] || id; }
-function isSim(id) { return id.indexOf('pachinko-simulator-') === 0 || SLOTS.indexOf(id) !== -1 || id === 'pachi-fukabori-top' || id === 'pachi-hantei'; }
+function isSim(id) { return id.indexOf('pachinko-simulator-') === 0 || SLOTS.indexOf(id) !== -1 || id === 'pachi-fukabori-top' || id === 'pachi-hantei' || id === 'pachi-riron'; }
 function fmt(n) { return Number(n || 0).toLocaleString('ja-JP'); }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
@@ -225,6 +228,7 @@ function delta(now, before) {
 }
 
 function render() {
+  document.getElementById('backAll').style.display = state.site === ALL_SIMS ? 'none' : '';
   var r = range();
   var t = total(r.dates);
   var pt = r.prev ? total(r.prev) : null;
@@ -388,6 +392,7 @@ function setSite(id) {
   state.site = id;
   document.getElementById('site').value = id;
   render();
+  if (id !== ALL_SIMS) window.scrollTo(0, 0);
 }
 
 function buildControls() {
@@ -403,6 +408,7 @@ function buildControls() {
   if (others.length) html += '<optgroup label="ほかのサイト">' + others.map(opt).join('') + '</optgroup>';
   sel.innerHTML = html;
   sel.addEventListener('change', function () { setSite(sel.value); });
+  document.getElementById('backAll').addEventListener('click', function () { setSite(ALL_SIMS); });
   var pc = document.getElementById('periods');
   pc.innerHTML = PERIODS.map(function (p) { return '<button class="chip' + (p.id === state.period ? ' on' : '') + '" data-p="' + p.id + '">' + p.label + '</button>'; }).join('');
   Array.prototype.forEach.call(pc.querySelectorAll('.chip'), function (b) {
