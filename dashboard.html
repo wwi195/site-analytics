@@ -129,6 +129,10 @@ var NAMES = {
   'pachinko-simulator-eva15': 'エヴァ15 未来への咆哮',
   'pachinko-simulator-eva17': 'エヴァ17 はじまりの記憶',
   'pachinko-simulator-eva319red': 'エヴァ 319 RED',
+  'pachinko-simulator-okikai5': '沖海5 夜桜超旋風',
+  'pachinko-simulator-garo12': '牙狼12',
+  'pachi-analysis': '長期収支（全機種）',
+  'pachi-ghouldeka-analysis': '長期収支（グールデカ）',
   'juggler-simulator': 'マイジャグラーV',
   'okidoki-simulator': '沖ドキ',
   'million-god-simulator': 'ミリオンゴッド',
@@ -163,7 +167,7 @@ var D = null;
 var state = { site: ALL_SIMS, period: '28' };
 
 function nameOf(id) { return NAMES[id] || id; }
-function isSim(id) { return id.indexOf('pachinko-simulator-') === 0 || SLOTS.indexOf(id) !== -1 || id === 'pachi-fukabori-top' || id === 'pachi-hantei' || id === 'pachi-riron'; }
+function isSim(id) { return id.indexOf('pachinko-simulator-') === 0 || SLOTS.indexOf(id) !== -1 || id === 'pachi-fukabori-top' || id === 'pachi-hantei' || id === 'pachi-riron' || id === 'pachi-analysis' || id === 'pachi-ghouldeka-analysis'; }
 function fmt(n) { return Number(n || 0).toLocaleString('ja-JP'); }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
