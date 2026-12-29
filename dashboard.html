@@ -53,6 +53,19 @@
     .note { color: var(--sub); font-size: 12px; margin-top: 6px; line-height: 1.5; }
     #status { color: var(--sub); padding: 30px 0; text-align: center; }
     @media (max-width: 380px) { .card .v { font-size: 20px; } }
+    .gs4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    @media (max-width: 520px) { .gs4 { grid-template-columns: repeat(2, 1fr); } }
+    .gs4 > div { background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+    .gs4 .k { color: var(--sub); font-size: 12px; } .gs4 .v { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .gs4 .v small { font-size: 12px; font-weight: 400; }
+    .gsh { font-size: 14px; font-weight: 700; margin: 16px 0 2px; }
+    .gsbars { display: flex; align-items: flex-end; gap: 3px; height: 90px; margin-top: 14px; border-bottom: 1px solid var(--line); }
+    .gsbars div { flex: 1; background: var(--uu); border-radius: 3px 3px 0 0; position: relative; min-height: 1px; }
+    .gsbars i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--pv); border-radius: 3px 3px 0 0; }
+    .gsdays { display: flex; justify-content: space-between; color: #9aa1ad; font-size: 10px; margin-top: 3px; }
+    td.q { max-width: 0; width: 58%; white-space: normal; overflow-wrap: anywhere; }
+    .more { display: block; width: 100%; margin-top: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
+    details.gsinfo { margin-top: 10px; color: var(--sub); font-size: 12px; line-height: 1.7; } details.gsinfo summary { cursor: pointer; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -76,6 +89,10 @@
     <div class="box" id="rankBox">
       <h2><span>機種ランキング</span><small>タップで機種別に</small></h2>
       <table><thead><tr><th>機種</th><th>表示回数</th><th>前期間比</th><th>共有</th></tr></thead><tbody id="rank"></tbody></table>
+    </div>
+    <div class="box" id="gsBox">
+      <h2><span>Google検索</span><small id="gsSub"></small></h2>
+      <div id="gs"></div>
     </div>
     <div class="box">
       <h2><span>どこから来たか</span><small id="refSub"></small></h2>
@@ -167,7 +184,8 @@ var ALL_SIMS = '__sims__';
 var D = null;
 var state = { site: ALL_SIMS, period: '28' };
 
-function nameOf(id) { return NAMES[id] || id; }
+var PAGE_NAMES = { 'page:guide': '遊び方のページ', 'page:about': 'このサイトについて', 'page:privacy': 'プライバシーポリシー' };
+function nameOf(id) { return NAMES[id] || PAGE_NAMES[id] || String(id).replace(/^page:/, ''); }
 function isSim(id) { return id.indexOf('pachinko-simulator-') === 0 || SLOTS.indexOf(id) !== -1 || id === 'pachi-fukabori-top' || id === 'pachi-hantei' || id === 'pachi-riron' || id === 'pachi-analysis' || id === 'pachi-ghouldeka-analysis'; }
 function fmt(n) { return Number(n || 0).toLocaleString('ja-JP'); }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -253,6 +271,7 @@ function render() {
   document.getElementById('cmpNote').textContent = pt ? '↑↓は' + r.prevLabel + 'との比較' : '';
   renderChart(r.dates);
   renderRank(r);
+  renderSearch(r);
   renderRef(r.dates);
   renderShare(r.dates);
   renderMonthly();
@@ -400,6 +419,75 @@ function renderMonthly() {
   }).join('') : '<tr><td colspan="5" class="flat">データはまだありません</td></tr>';
 }
 
+// ===== Google検索（Search Console） =====
+var gsOpen = { site: false, q: false };
+function gsNum(a, key) { return a.reduce(function (t, r) { return t + r[key]; }, 0); }
+function gsPos(c) { return c.i ? (Math.round(c.p / c.i * 10) / 10).toFixed(1) + '位' : '-'; }
+// 行 {k, c:クリック, i:出た回数, p:順位×出た回数} を k ごとに足す
+function gsGroup(rows, key) {
+  var m = {};
+  rows.forEach(function (r) { var k = r[key]; if (!m[k]) m[k] = { k: k, c: 0, i: 0, p: 0 }; m[k].c += r.c; m[k].i += r.i; m[k].p += r.p; });
+  return Object.keys(m).map(function (k) { return m[k]; }).sort(function (a, b) { return b.c - a.c || b.i - a.i || (a.k < b.k ? -1 : 1); });
+}
+function gsParse(s) {
+  if (!s || !s.total || !s.total.length) return null;
+  return {
+    first: s.total[0][0], last: s.total[s.total.length - 1][0], queryFrom: s.queryFrom,
+    total: s.total.map(function (r) { return { d: r[0], c: r[1], i: r[2], p: r[3] }; }),
+    site: s.site.map(function (r) { return { d: r[0], s: r[1], c: r[2], i: r[3], p: r[4] }; }),
+    query: s.query.map(function (r) { return { d: r[0], s: r[1], q: r[2], c: r[3], i: r[4], p: r[5] }; })
+  };
+}
+function renderSearch(r) {
+  var S = D.search, el = document.getElementById('gs');
+  if (!S) { document.getElementById('gsBox').style.display = 'none'; return; }
+  var all = state.site === ALL_SIMS;
+  var from = r.dates[0], to = r.dates[r.dates.length - 1];
+  var hit = function (x) { return x.d >= from && x.d <= to; };
+  document.getElementById('gsSub').textContent = shortDate(S.last) + 'までの分';
+  var day = (all ? S.total : S.site.filter(function (x) { return x.s === state.site; })).filter(hit);
+  if (!day.length) {
+    el.innerHTML = '<div class="flat">' + (from > S.last ? 'Googleの数字は2〜3日おくれて届きます' : 'この期間に検索で出た記録はありません') + '</div>';
+    return;
+  }
+  var c = gsNum(day, 'c'), i = gsNum(day, 'i'), p = gsNum(day, 'p');
+  var html = '<div class="gs4"><div><div class="k">検索から来た</div><div class="v">' + fmt(c) + '<small>回</small></div></div>' +
+    '<div><div class="k">検索に出た</div><div class="v">' + fmt(i) + '<small>回</small></div></div>' +
+    '<div><div class="k">押された割合</div><div class="v">' + (i ? (Math.round(c / i * 1000) / 10) : 0) + '<small>%</small></div></div>' +
+    '<div><div class="k">平均の順位</div><div class="v">' + gsPos({ i: i, p: p }).replace('位', '<small>位</small>') + '</div></div></div>';
+  var byDay = {};
+  gsGroup(day, 'd').forEach(function (x) { byDay[x.k] = x; });
+  var days = dateList(from > S.first ? from : S.first, to < S.last ? to : S.last).map(function (d) { return byDay[d] || { k: d, c: 0, i: 0, p: 0 }; });
+  if (days.length > 2 && days.length <= 90) {
+    var max = Math.max.apply(null, days.map(function (x) { return x.i; })) || 1;
+    html += '<div class="gsbars">' + days.map(function (x) {
+      return '<div style="height:' + (x.i / max * 100) + '%" title="' + shortDate(x.k) + '　出た ' + fmt(x.i) + '／来た ' + fmt(x.c) + '"><i style="height:' + (x.i ? x.c / x.i * 100 : 0) + '%"></i></div>';
+    }).join('') + '</div><div class="gsdays"><span>' + shortDate(days[0].k) + '</span><span>' + shortDate(days[days.length - 1].k) + '</span></div>' +
+      '<div class="legend"><span><i style="background:var(--uu)"></i>検索に出た</span><span><i style="background:var(--pv)"></i>検索から来た</span></div>';
+  }
+  var table = function (title, head, rows, open, key, cell, link) {
+    if (!rows.length) return '';
+    var show = open ? rows : rows.slice(0, 5);
+    return '<div class="gsh">' + title + '</div><table><thead><tr><th>' + head + '</th><th>来た</th><th>出た</th><th>順位</th></tr></thead><tbody>' +
+      show.map(function (x) {
+        return '<tr' + (link && NAMES[x.k] ? ' class="link" data-gs="' + esc(x.k) + '"' : '') + '>' + cell(x) + '<td>' + fmt(x.c) + '</td><td>' + fmt(x.i) + '</td><td>' + gsPos(x) + '</td></tr>';
+      }).join('') + '</tbody></table>' +
+      (rows.length > 5 ? '<button type="button" class="more" data-more="' + key + '">' + (open ? '閉じる' : 'あと' + (rows.length - 5) + '件を見る') + '</button>' : '');
+  };
+  var qs = gsGroup(S.query.filter(function (x) { return hit(x) && (all ? x.s === '*' : x.s === state.site); }), 'q');
+  if (all) html += table('機種ごと', '機種', gsGroup(S.site.filter(hit), 's'), gsOpen.site, 'site', function (x) { return '<td class="name">' + esc(nameOf(x.k)) + '</td>'; }, true);
+  html += qs.length ? table('検索された言葉' + (from < S.queryFrom && S.first < S.queryFrom ? '（' + shortDate(S.queryFrom) + 'から）' : ''), '言葉', qs, gsOpen.q, 'q', function (x) { return '<td class="q">' + esc(x.k) + '</td>'; })
+    : '<div class="gsh">検索された言葉</div><div class="flat">Googleが教えてくれた言葉はありません</div>';
+  html += '<details class="gsinfo"><summary>数字の見方</summary>来た＝検索の結果からページを開いた回数。出た＝検索の結果に並んだ回数。順位＝並んだ場所の平均で、小さいほど上。<br>言葉は一部だけです。検索した人が少ない言葉は、Googleが隠します。<br>Googleの検索だけの数字で、2〜3日おくれて届きます。</details>';
+  el.innerHTML = html;
+  Array.prototype.forEach.call(el.querySelectorAll('[data-more]'), function (b) {
+    b.addEventListener('click', function () { var k = b.getAttribute('data-more'); gsOpen[k] = !gsOpen[k]; renderSearch(range()); });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-gs]'), function (tr) {
+    tr.addEventListener('click', function () { setSite(tr.getAttribute('data-gs')); });
+  });
+}
+
 function setSite(id) {
   state.site = id;
   document.getElementById('site').value = id;
@@ -441,6 +529,7 @@ window.addEventListener('resize', function () {
 
 function start(data) {
   D = data;
+  D.search = gsParse(data.search);
   document.getElementById('updated').textContent = data.updated + ' 時点';
   document.getElementById('status').style.display = 'none';
   document.getElementById('main').style.display = '';

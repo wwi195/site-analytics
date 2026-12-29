@@ -538,6 +538,30 @@ function backfillRefDaily() {
   Logger.log('ref_daily: ' + updateRefDaily_(true) + ' days');
 }
 
+// ===== Google検索（search.gs が毎晩書く表を読むだけ） =====
+var SEARCH_QUERY_DAYS = 92; // 言葉は行が多いので、画面へ送るのはこの日数ぶん
+
+// Pure: 表の行 → [日付, 文字の列..., クリック, 表示, 順位×表示]。日付でない行・minDate より前は除く
+function cleanSearchRows_(rows, textCols, minDate) {
+  return rows.map(function (r) {
+    return r.map(function (v, i) {
+      if (i === 0) return normalizeDate_(v);
+      return i < textCols ? String(v).replace(/^'/, '') : Number(v) || 0;
+    });
+  }).filter(function (r) { return /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && (!minDate || r[0] >= minDate); });
+}
+
+function readSearch_(ss, today) {
+  var read = function (name, width, textCols, minDate) {
+    var sheet = ss.getSheetByName(name);
+    if (!sheet || sheet.getLastRow() < 2) return [];
+    return cleanSearchRows_(sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues(), textCols, minDate);
+  };
+  var p = today.split('-');
+  var queryFrom = formatDate_(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) - SEARCH_QUERY_DAYS));
+  return { queryFrom: queryFrom, total: read('search_total', 4, 1), site: read('search_site', 5, 2), query: read('search_query', 6, 3, queryFrom) };
+}
+
 function getDashboard() {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var tz = Session.getScriptTimeZone();
@@ -572,8 +596,17 @@ function getDashboard() {
   var evSheet = ss.getSheetByName(EVENTS_SHEET_NAME);
   var shares = evSheet ? buildShares_(readColumns_(evSheet, ['date', 'siteId', 'event', 'method'])) : {};
 
+  // 検索の数字が読めなくても、ほかの解析は今まで通り出す
+  var search = null;
+  try {
+    search = readSearch_(ss, today);
+  } catch (err) {
+    Logger.log(err);
+  }
+
   return {
     today: today,
+    search: search,
     updated: Utilities.formatDate(now, tz, 'M/d HH:mm'),
     daily: daily,
     ref: ref,
@@ -583,6 +616,7 @@ function getDashboard() {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    cleanSearchRows_: cleanSearchRows_,
     countStatsForDate_: countStatsForDate_, toDeleteRuns_: toDeleteRuns_,
     isSimSite_: isSimSite_, classifyReferrer_: classifyReferrer_,
     buildMonthly_: buildMonthly_, buildReferrer_: buildReferrer_,
