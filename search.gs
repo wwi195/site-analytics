@@ -69,6 +69,14 @@ function mergeRows_(oldRows, newRows, from) {
     .sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
 }
 
+// Pure: 取り直しを始める日。1つでも空の表があれば最初から、止まっていた表があればその最後の日から
+function startDate_(lasts, back, first) {
+  return lasts.reduce(function (from, last) {
+    if (!last) return first;
+    return last < from ? last : from;
+  }, back);
+}
+
 // Pure: = などで始まる言葉が式にならないようにする
 function safeText_(v) {
   var s = String(v == null ? '' : v);
@@ -121,17 +129,21 @@ function writeRows_(ss, name, header, rows) {
   if (before > out.length) sheet.getRange(out.length + 1, 1, before - out.length, width).clearContent();
 }
 
-function updateSearch() {
+// full が true の時は最初の日から全部取り直す（トリガーからは event が渡るので、=== true で見る）
+function updateSearch(full) {
   var lock = LockService.getScriptLock();
   lock.waitLock(60000);
   try {
     var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
     var oldTotal = readRows_(ss, TOTAL_SHEET, 4);
+    var oldSite = readRows_(ss, SITE_SHEET, 5);
+    var oldQuery = readRows_(ss, QUERY_SHEET, 6);
     var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
     var back = Utilities.formatDate(new Date(Date.now() - REFETCH_DAYS * 86400000), 'Asia/Tokyo', 'yyyy-MM-dd');
-    var last = oldTotal.length ? oldTotal[oldTotal.length - 1][0] : '';
-    // 何日か止まっていた時は、止まる前の最後の日から取り直す
-    var from = !last ? FIRST_DATE : last < back ? last : back;
+    // 書く途中で止まると表ごとに進み方がずれるので、3つとも見て一番おくれた所から取り直す
+    var from = full === true ? FIRST_DATE : startDate_([oldTotal, oldSite, oldQuery].map(function (rows) {
+      return rows.length ? rows[rows.length - 1][0] : '';
+    }), back, FIRST_DATE);
 
     // 4つとも取れてから書く（途中で失敗した時に、半分だけ新しい表を残さない）
     var total = toRows_(fetchRows_(['date'], from, today), function (k) { return [k[0]]; });
@@ -141,24 +153,27 @@ function updateSearch() {
 
     var totalRows = mergeRows_(oldTotal, total, from);
     writeRows_(ss, TOTAL_SHEET, ['date', 'clicks', 'impressions', 'posWeighted'], totalRows);
-    writeRows_(ss, SITE_SHEET, ['date', 'siteId', 'clicks', 'impressions', 'posWeighted'], mergeRows_(readRows_(ss, SITE_SHEET, 5), site, from));
-    writeRows_(ss, QUERY_SHEET, ['date', 'siteId', 'query', 'clicks', 'impressions', 'posWeighted'], mergeRows_(readRows_(ss, QUERY_SHEET, 6), qAll.concat(qSite), from));
+    writeRows_(ss, SITE_SHEET, ['date', 'siteId', 'clicks', 'impressions', 'posWeighted'], mergeRows_(oldSite, site, from));
+    writeRows_(ss, QUERY_SHEET, ['date', 'siteId', 'query', 'clicks', 'impressions', 'posWeighted'], mergeRows_(oldQuery, qAll.concat(qSite), from));
     return { days: totalRows.length, last: totalRows.length ? totalRows[totalRows.length - 1][0] : '', clicks: totalRows.reduce(function (t, r) { return t + Number(r[1]); }, 0), sites: site.length, queries: qAll.length + qSite.length };
   } finally {
     lock.releaseLock();
   }
 }
 
-function ensureTrigger_() {
-  var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'updateSearch'; });
-  if (!has) ScriptApp.newTrigger('updateSearch').timeBased().everyDays(1).atHour(3).create();
+// トリガーは作った時の版に固定される。版を上げたらウェブアプリを一度開き、作り直して新しい版にする
+function resetTrigger_() {
+  var old = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'updateSearch'; });
+  ScriptApp.newTrigger('updateSearch').timeBased().everyDays(1).atHour(3).create();
+  old.forEach(function (t) { ScriptApp.deleteTrigger(t); });
 }
 
-function doGet() {
+// 住所の後ろに ?full=1 を付けて開くと、最初の日から全部取り直す
+function doGet(e) {
   var text;
   try {
-    var r = updateSearch();
-    ensureTrigger_();
+    var r = updateSearch(!!(e && e.parameter && e.parameter.full === '1'));
+    resetTrigger_();
     text = 'できました。\n' + r.last + ' までの ' + r.days + '日分（検索から来た ' + r.clicks + '回）を入れました。\nこれからは毎晩3時ごろに自動で入ります。この画面は閉じて大丈夫です。';
   } catch (err) {
     text = 'うまくいきませんでした。この画面の文をClaudeに見せてください。\n\n' + (err && err.message ? err.message : err);
@@ -169,5 +184,5 @@ function doGet() {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { siteOfUrl_: siteOfUrl_, toRows_: toRows_, mergeRows_: mergeRows_, safeText_: safeText_, HOST_SITES: HOST_SITES, PATH_SITES: PATH_SITES, V2_SITES: V2_SITES };
+  module.exports = { siteOfUrl_: siteOfUrl_, toRows_: toRows_, mergeRows_: mergeRows_, startDate_: startDate_, safeText_: safeText_, HOST_SITES: HOST_SITES, PATH_SITES: PATH_SITES, V2_SITES: V2_SITES };
 }
