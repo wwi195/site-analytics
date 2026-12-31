@@ -41,6 +41,7 @@ var ALLOWED_SITE_IDS = [
   'pachinko-simulator-eva319red',
   'pachinko-simulator-okikai5',
   'pachinko-simulator-garo12',
+  'pachinko-simulator-pboukyousei',
   'pachinko-simulator-tonara',
   'pachi-analysis',
   'pachi-ghouldeka-analysis',
