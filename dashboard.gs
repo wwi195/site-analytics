@@ -434,6 +434,25 @@ function buildShares_(ev) {
   return out;
 }
 
+// Pure: events の列 → {date: {site: {機種: [押した回数, 使った人]}}}（理論値の「終了して記録をコピー」だけ）
+function buildCopies_(ev) {
+  var out = {};
+  for (var i = 0; i < ev.date.length; i++) {
+    var first = ev.event[i] === 'copy1';
+    if (!first && ev.event[i] !== 'copy') continue;
+    var date = String(ev.date[i] || '');
+    var site = ev.siteId[i];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !site) continue;
+    var machine = String(ev.method[i] || 'other').replace(/^'/, '');
+    if (!out[date]) out[date] = {};
+    if (!out[date][site]) out[date][site] = {};
+    var v = out[date][site][machine] || (out[date][site][machine] = [0, 0]);
+    v[0] += 1;
+    if (first) v[1] += 1;
+  }
+  return out;
+}
+
 // ===== 流入元の日別まとめ（ref_daily：date, siteId, category, count） =====
 var REF_DAILY_SHEET_NAME = 'ref_daily';
 
@@ -594,7 +613,9 @@ function getDashboard() {
   });
 
   var evSheet = ss.getSheetByName(EVENTS_SHEET_NAME);
-  var shares = evSheet ? buildShares_(readColumns_(evSheet, ['date', 'siteId', 'event', 'method'])) : {};
+  var events = evSheet ? readColumns_(evSheet, ['date', 'siteId', 'event', 'method']) : { date: [] };
+  var shares = buildShares_(events);
+  var copies = buildCopies_(events);
 
   // 検索の数字が読めなくても、ほかの解析は今まで通り出す
   var search = null;
@@ -610,12 +631,14 @@ function getDashboard() {
     updated: Utilities.formatDate(now, tz, 'M/d HH:mm'),
     daily: daily,
     ref: ref,
-    shares: shares
+    shares: shares,
+    copies: copies
   };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    buildCopies_: buildCopies_,
     cleanSearchRows_: cleanSearchRows_,
     countStatsForDate_: countStatsForDate_, toDeleteRuns_: toDeleteRuns_,
     isSimSite_: isSimSite_, classifyReferrer_: classifyReferrer_,

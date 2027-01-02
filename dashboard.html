@@ -47,6 +47,7 @@
     tr.link { cursor: pointer; } tr.link:active { background: #f1f5f9; }
     .rank { color: var(--sub); display: inline-block; width: 1.6em; }
     .bar { display: grid; grid-template-columns: 6.5em 1fr 4.2em; align-items: center; gap: 8px; margin: 7px 0; font-size: 14px; }
+    .bar.copy { grid-template-columns: 11em 1fr 3.4em; }
     .bar .track { background: #eef2f7; border-radius: 4px; height: 10px; overflow: hidden; }
     .bar .fill { height: 100%; background: var(--pv); border-radius: 4px; }
     .bar .n { text-align: right; color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -89,6 +90,10 @@
     <div class="box" id="rankBox">
       <h2><span>機種ランキング</span><small>タップで機種別に</small></h2>
       <table><thead><tr><th>機種</th><th>表示回数</th><th>前期間比</th><th>共有</th></tr></thead><tbody id="rank"></tbody></table>
+    </div>
+    <div class="box" id="copyBox">
+      <h2><span>記録をコピーした人</span><small>計測を始めた日から</small></h2>
+      <div id="copy"></div>
     </div>
     <div class="box" id="gsBox">
       <h2><span>Google検索</span><small id="gsSub"></small></h2>
@@ -274,6 +279,7 @@ function render() {
   renderRank(r);
   renderSearch(r);
   renderRef(r.dates);
+  renderCopy(r.dates);
   renderShare(r.dates);
   renderMonthly();
 }
@@ -387,6 +393,28 @@ function renderRef(dates) {
     var pct = Math.round(c[k] / all * 1000) / 10;
     return '<div class="bar"><span>' + k + '</span><div class="track"><div class="fill" style="width:' + (c[k] / c[keys[0]] * 100) + '%"></div></div><span class="n">' + pct + '%</span></div>';
   }).join('') : '<div class="flat">この期間のデータはありません</div>';
+}
+
+// 「実戦の理論値」を開いた時だけ出す。機種は上の5つまで、残りは押すと開く
+var copyOpen = false;
+function renderCopy(dates) {
+  var box = document.getElementById('copyBox');
+  if (state.site !== 'pachi-riron') { box.style.display = 'none'; return; }
+  box.style.display = '';
+  var c = {}, n = 0, people = 0;
+  dates.forEach(function (d) {
+    var day = ((D.copies || {})[d] || {})[state.site] || {};
+    Object.keys(day).forEach(function (k) { c[k] = (c[k] || 0) + day[k][0]; n += day[k][0]; people += day[k][1]; });
+  });
+  var keys = Object.keys(c).sort(function (a, b) { return c[b] - c[a]; });
+  document.getElementById('copy').innerHTML = n ? '<div class="gs4"><div><div class="k">使った人</div><div class="v">' + fmt(people) + '<small>人</small></div></div>' +
+    '<div><div class="k">押した回数</div><div class="v">' + fmt(n) + '<small>回</small></div></div></div>' +
+    '<div class="gsh">機種ごと</div>' + (copyOpen ? keys : keys.slice(0, 5)).map(function (k) {
+      return '<div class="bar copy"><span>' + esc(k === 'other' ? 'その他' : k) + '</span><div class="track"><div class="fill" style="background:var(--share);width:' + (c[k] / c[keys[0]] * 100) + '%"></div></div><span class="n">' + fmt(c[k]) + '回</span></div>';
+    }).join('') + (keys.length > 5 ? '<button type="button" class="more">' + (copyOpen ? '閉じる' : 'あと' + (keys.length - 5) + '件を見る') + '</button>' : '') + '<div class="note">使った人は、だいたいの数です。同じ人でも、日や端末が変わると別に数えます。</div>'
+    : '<div class="flat">この期間のコピーはまだありません</div>';
+  var more = box.querySelector('.more');
+  if (more) more.addEventListener('click', function () { copyOpen = !copyOpen; renderCopy(range().dates); });
 }
 
 function renderShare(dates) {

@@ -59,7 +59,7 @@ var ALLOWED_SITE_IDS = [
 var BOT_UA_PATTERN = /bot|crawler|spider/i;
 var RAW_SHEET_NAME = 'raw';
 var EVENTS_SHEET_NAME = 'events'; // 共有ボタンなどの操作（PVとは別のシートに入れる）
-var ALLOWED_EVENTS = ['share'];
+var ALLOWED_EVENTS = ['share', 'copy', 'copy1']; // copy＝理論値の「終了して記録をコピー」。copy1＝その端末で、その日の1回目
 var ALLOWED_METHODS = ['menu', 'x', 'line', 'save'];
 
 function sanitizeForSheet_(value) {
@@ -68,6 +68,12 @@ function sanitizeForSheet_(value) {
     return "'" + str;
   }
   return str;
+}
+
+// 共有はボタンの種類（決まった物だけ）、コピーは機種名（機種を足しても、ここは直さなくてよい）
+function eventMethod_(event, method) {
+  if (event === 'share') return ALLOWED_METHODS.indexOf(method) === -1 ? 'other' : method;
+  return sanitizeForSheet_(String(method == null ? '' : method).replace(/[\x00-\x1f]/g, '').trim().slice(0, 40)) || 'other';
 }
 
 function doPost(e) {
@@ -114,7 +120,7 @@ function doPost(e) {
         sanitizeForSheet_(body.timestamp || ''),
         body.siteId,
         body.event,
-        ALLOWED_METHODS.indexOf(body.method) === -1 ? 'other' : body.method,
+        eventMethod_(body.event, body.method),
         sanitizeForSheet_(String(body.path || '').slice(0, 200))
       ]);
       return ContentService.createTextOutput('ok');
