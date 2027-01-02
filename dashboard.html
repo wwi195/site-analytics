@@ -89,7 +89,7 @@
     </div>
     <div class="box" id="rankBox">
       <h2><span>機種ランキング</span><small>タップで機種別に</small></h2>
-      <table><thead><tr><th>機種</th><th>表示回数</th><th>前期間比</th><th>共有</th></tr></thead><tbody id="rank"></tbody></table>
+      <table><thead><tr><th>機種</th><th>表示回数</th><th id="rankCmp">前期間比</th><th>共有</th></tr></thead><tbody id="rank"></tbody></table>
     </div>
     <div class="box" id="copyBox">
       <h2><span>記録をコピーした人</span><small>計測を始めた日から</small></h2>
@@ -179,9 +179,9 @@ var REF_ORDER = ['検索', 'X', 'YouTube', 'インスタ', 'note', '直接', '�
 var SHARE_NAMES = { menu: '共有メニュー', x: 'Xに投稿', line: 'LINEで送る', save: '画像を保存', other: 'その他' };
 var PERIODS = [
   { id: 'today', label: '今日', days: 1 },
+  { id: 'yesterday', label: '昨日', days: 1 },
   { id: '7', label: '7日間', days: 7 },
   { id: '28', label: '28日間', days: 28 },
-  { id: '90', label: '90日間', days: 90 },
   { id: 'month', label: '今月', days: 0 },
   { id: 'all', label: '全期間', days: 0 }
 ];
@@ -237,7 +237,7 @@ function firstDate() {
 // 期間 → { dates, prev（比べる前の期間）, prevLabel }
 function range() {
   var p = PERIODS.filter(function (x) { return x.id === state.period; })[0];
-  var to = D.today;
+  var to = p.id === 'yesterday' ? addDays(D.today, -1) : D.today;
   if (p.id === 'all') return { dates: dateList(firstDate(), to), prev: null };
   if (p.id === 'month') {
     var from = to.slice(0, 8) + '01';
@@ -246,7 +246,7 @@ function range() {
     return { dates: dateList(from, to), prev: dateList(lastMonthFirst, addDays(lastMonthFirst, n - 1)), prevLabel: '先月の同じ日数' };
   }
   var f = addDays(to, -(p.days - 1));
-  return { dates: dateList(f, to), prev: dateList(addDays(f, -p.days), addDays(f, -1)), prevLabel: p.id === 'today' ? '昨日' : 'その前の' + p.label };
+  return { dates: dateList(f, to), prev: dateList(addDays(f, -p.days), addDays(f, -1)), prevLabel: p.id === 'yesterday' ? 'その前の日' : 'その前の' + p.label, partial: p.id === 'today' };
 }
 
 function total(dates) {
@@ -263,6 +263,9 @@ function delta(now, before) {
   return '<span class="flat">±0%</span>';
 }
 
+// 今日は途中の数字なので、↑↓ではなく、昨日1日分の数字を並べる
+function compare(r, now, before) { return r.partial ? '<span class="flat">昨日 ' + fmt(before) + '</span>' : delta(now, before); }
+
 function render() {
   document.getElementById('backAll').style.display = state.site === ALL_SIMS ? 'none' : '';
   var r = range();
@@ -271,10 +274,10 @@ function render() {
   document.getElementById('cPv').textContent = fmt(t.pv);
   document.getElementById('cUu').textContent = fmt(t.uu);
   document.getElementById('cSh').textContent = fmt(t.sh);
-  document.getElementById('dPv').innerHTML = pt ? delta(t.pv, pt.pv) : '';
-  document.getElementById('dUu').innerHTML = pt ? delta(t.uu, pt.uu) : '';
-  document.getElementById('dSh').innerHTML = pt ? delta(t.sh, pt.sh) : '';
-  document.getElementById('cmpNote').textContent = pt ? '↑↓は' + r.prevLabel + 'との比較' : '';
+  document.getElementById('dPv').innerHTML = pt ? compare(r, t.pv, pt.pv) : '';
+  document.getElementById('dUu').innerHTML = pt ? compare(r, t.uu, pt.uu) : '';
+  document.getElementById('dSh').innerHTML = pt ? compare(r, t.sh, pt.sh) : '';
+  document.getElementById('cmpNote').textContent = r.partial ? '今日は途中の数字、昨日は1日分の数字です' : pt ? '↑↓は' + r.prevLabel + 'との比較' : '';
   renderChart(r.dates);
   renderRank(r);
   renderSearch(r);
@@ -352,6 +355,7 @@ function renderRank(r) {
   var box = document.getElementById('rankBox');
   if (state.site !== ALL_SIMS) { box.style.display = 'none'; return; }
   box.style.display = '';
+  document.getElementById('rankCmp').textContent = r.partial ? '昨日' : '前期間比';
   var sites = {};
   var get = function (s) { return sites[s] || (sites[s] = { pv: 0, prev: 0, sh: 0 }); };
   r.dates.forEach(function (d) {
@@ -371,7 +375,7 @@ function renderRank(r) {
     .sort(function (a, b) { return sites[b].pv - sites[a].pv || sites[b].sh - sites[a].sh; });
   document.getElementById('rank').innerHTML = ids.length ? ids.map(function (s, i) {
     var v = sites[s];
-    return '<tr class="link" data-site="' + esc(s) + '"><td class="name"><span class="rank">' + (i + 1) + '</span>' + esc(nameOf(s)) + '</td><td>' + fmt(v.pv) + '</td><td>' + (r.prev ? delta(v.pv, v.prev) : '<span class="flat">-</span>') + '</td><td>' + (v.sh ? fmt(v.sh) : '<span class="flat">-</span>') + '</td></tr>';
+    return '<tr class="link" data-site="' + esc(s) + '"><td class="name"><span class="rank">' + (i + 1) + '</span>' + esc(nameOf(s)) + '</td><td>' + fmt(v.pv) + '</td><td>' + (r.partial ? '<span class="flat">' + fmt(v.prev) + '</span>' : r.prev ? delta(v.pv, v.prev) : '<span class="flat">-</span>') + '</td><td>' + (v.sh ? fmt(v.sh) : '<span class="flat">-</span>') + '</td></tr>';
   }).join('') : '<tr><td colspan="4" class="flat">この期間のデータはまだありません</td></tr>';
   Array.prototype.forEach.call(document.querySelectorAll('#rank tr.link'), function (tr) {
     tr.addEventListener('click', function () { setSite(tr.getAttribute('data-site')); window.scrollTo(0, 0); });
